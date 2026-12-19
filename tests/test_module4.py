@@ -6,7 +6,7 @@ import pytest
 
 from app.ai.llm import LLMUnavailable, OllamaClient, set_llm
 from app.ai.priority import RulePriority
-from app.ai.rag import SYSTEM_PROMPT, build_messages, draft_reply
+from app.ai.rag import AUTO_REPLY_RULE, SYSTEM_PROMPT, build_messages, draft_reply
 from app.kb import cli, store
 from app.models import KBArticle, ReplyDraft
 from tests.conftest import register_customer
@@ -267,3 +267,9 @@ def test_long_reply_is_flagged(db_session, kb):
 
 def test_prompt_asks_for_short_numbered_steps():
     assert "numbered steps" in SYSTEM_PROMPT and "100 words" in SYSTEM_PROMPT and "mix time limits" in SYSTEM_PROMPT
+
+
+def test_prompt_preserves_completion_requirements():
+    assert "2 to 4" not in SYSTEM_PROMPT
+    assert "final confirmation" in SYSTEM_PROMPT and "waiting periods" in SYSTEM_PROMPT
+    assert "staff intervention" in AUTO_REPLY_RULE and "more information from the customer" in AUTO_REPLY_RULE
