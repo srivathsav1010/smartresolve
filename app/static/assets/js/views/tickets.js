@@ -55,7 +55,7 @@ export function ticketDetail({ container, id, onChanged, back }) {
       else if (m.author_type === "agent") threadEl.appendChild(msgNode("agent", "Support agent", m.created_at, m.text, h("span", { class: "avatar" }, icon("user", 15))));
       else threadEl.appendChild(msgNode("system", "", m.created_at, m.text));
     }
-    paintActions(); if (staff) { paintSide(); paintComposer(); }
+    paintActions(); if (staff) { paintSide(); paintComposer(msgs); }
     if (onChanged) onChanged(t);
   }
 
@@ -175,9 +175,11 @@ export function ticketDetail({ container, id, onChanged, back }) {
   }
 
   // ---------- staff: reply box ----------
-  function paintComposer() {
+  function paintComposer(msgs) {
     const t = ticket, mine = t.assigned_agent_id === me.id, can = t.status === "escalated" && (me.role === "admin" || mine);
-    const key = [t.id, can].join(":");
+    // An AI reply already visible in an escalated conversation was rejected by the customer.
+    const rejected = msgs.some(m => m.author_type === "ai");
+    const key = [t.id, can, rejected].join(":");
     if (key === composerKey) return;  // never rebuild while someone is typing
     composerKey = key; composerHost.replaceChildren();
     if (t.status === "escalated" && !can) composerHost.appendChild(h("div", { style: { marginTop: "22px" } }, banner("", "lock", h("b", (t.assigned_agent_name || "Another agent") + " owns this ticket."), h("div", { class: "small" }, "Only the assigned agent or an administrator can reply."))));
@@ -204,6 +206,10 @@ export function ticketDetail({ container, id, onChanged, back }) {
     sel.addEventListener("change", () => { const c = byId[sel.value]; if (!c) return; ta.value = ta.value.trim() ? ta.value.replace(/\s+$/, "") + "\n\n" + c.body : c.body; note.className = "small muted"; note.textContent = "Saved reply inserted. Edit it before sending."; sel.value = ""; ta.focus(); });
     composerHost.appendChild(h("section", { class: "composer", "aria-label": "Reply to customer" }, ta, h("div", { class: "bar" }, sel, gen, h("span", { class: "grow" }), note,
       h("button", { class: "btn outline", onclick: send(false) }, icon("send", 15), "Send reply"), h("button", { class: "btn", onclick: send(true) }, icon("check", 15), "Send and resolve"))));
+    if (rejected) {
+      note.textContent = "The customer reopened this AI answer. Review their reason before replying.";
+      return;
+    }
     api("/tickets/" + t.id + "/drafts").then((list) => { if (alive && !ta.value && list.length) useDraft(list.find((x) => !x.no_answer && x.text), "The assistant's latest draft is filled in."); }).catch(() => {});
   }
 

@@ -8,7 +8,7 @@ from app.ai.llm import LLMUnavailable
 from app.ai.rag import draft_reply
 from app.database import get_db
 from app.deps import log_action, require_roles
-from app.models import ROLE_ADMIN, ROLE_AGENT, ReplyDraft, Ticket, User
+from app.models import ROLE_ADMIN, ROLE_AGENT, ReplyDraft, Ticket, TicketMessage, User
 from app.schemas import DraftOut
 
 router = APIRouter(prefix="/tickets", tags=["draft replies"])
@@ -34,7 +34,13 @@ def create_draft(
     if ticket is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Ticket not found")
     try:
-        result = draft_reply(db, ticket.subject, ticket.description)
+        description = ticket.description
+        latest = db.scalar(select(TicketMessage.text).where(
+            TicketMessage.ticket_id == ticket_id, TicketMessage.author_type == "system"
+        ).order_by(TicketMessage.id.desc()).limit(1))
+        if latest and latest.startswith("The customer says the problem is not solved."):
+            description += "\nCustomer follow-up: " + latest
+        result = draft_reply(db, ticket.subject, description, for_agent=True)
     except LLMUnavailable as exc:
         log_action(db, user.id, "draft_failed", f"ticket_id={ticket_id} error={str(exc)[:200]}")
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from None

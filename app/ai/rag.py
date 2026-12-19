@@ -27,11 +27,16 @@ SYSTEM_PROMPT = (
     "- Use only the parts of the articles that answer THIS ticket. Do not copy unrelated steps, and never "
     "mix time limits that belong to different situations.\n"
     "- If the articles do not contain enough information to resolve the ticket, reply with exactly: NO_ANSWER\n"
-    "- Otherwise write one polite opening sentence, then 2 to 4 short numbered steps, then one closing "
-    "sentence. At most 100 words. Do not repeat yourself.\n"
+    "- Give all required actions in order as short numbered steps, including final confirmation or "
+    "verification when required. Preserve conditions, exceptions and waiting periods with their actions.\n"
+    "- At most 100 words. If the full procedure cannot fit, reply with exactly NO_ANSWER.\n"
     "- Reuse the article's own words for each step (same button names, same verbs). Do not add steps, "
     "buttons or explanations that the article does not state.\n"
     "- End with the article you used, like [KB-3]."
+)
+AUTO_REPLY_RULE = (
+    "\n- If resolving the request requires staff intervention or more information from the customer, "
+    "reply with exactly NO_ANSWER. Do not ask the customer to send details in a closed ticket."
 )
 _CITE = re.compile(r"\[KB-(\d+)\]")
 
@@ -74,7 +79,7 @@ def build_messages(subject: str, description: str, articles: list) -> list[dict]
     return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
 
 
-def draft_reply(db: Session, subject: str, description: str) -> Draft:
+def draft_reply(db: Session, subject: str, description: str, *, for_agent: bool = False) -> Draft:
     start = time.time()
     query = f"{subject.strip()}. {description.strip()}"
     found = store.search(db, query, top_k=KB_TOP_K)
@@ -89,7 +94,10 @@ def draft_reply(db: Session, subject: str, description: str) -> Draft:
 
     llm = get_llm()
     draft.llm_model = getattr(llm, "model", "")
-    raw = llm.chat(build_messages(subject, description, relevant)).strip()  # may raise LLMUnavailable
+    messages = build_messages(subject, description, relevant)
+    if not for_agent:
+        messages[0]["content"] += AUTO_REPLY_RULE
+    raw = llm.chat(messages).strip()  # may raise LLMUnavailable
     draft.seconds = time.time() - start
     if not raw or "NO_ANSWER" in raw:
         draft.reason = "The model found no answer in the retrieved articles."
