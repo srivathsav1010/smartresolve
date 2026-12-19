@@ -1,0 +1,82 @@
+{
+  "trained_at": "2026-12-06T08:50:02+00:00",
+  "csv": "data\\datasets\\tickets_en.csv",
+  "text_columns": [
+    "subject",
+    "body"
+  ],
+  "label_column": "priority",
+  "rows_in_file": 11923,
+  "rows_used": 11923,
+  "rows_train": 9538,
+  "rows_test": 2385,
+  "class_counts": {
+    "Medium": 4952,
+    "High": 4571,
+    "Low": 2400
+  },
+  "accuracy": 0.5753,
+  "macro_f1": 0.5626,
+  "majority_class_baseline_accuracy": 0.4155,
+  "required_margin_over_baseline": 0.0202,
+  "better_than_baseline": true,
+  "classification_report": {
+    "High": {
+      "precision": 0.6260869565217392,
+      "recall": 0.6301969365426696,
+      "f1-score": 0.6281352235550709,
+      "support": 914.0
+    },
+    "Low": {
+      "precision": 0.4511545293072824,
+      "recall": 0.5291666666666667,
+      "f1-score": 0.48705656759348037,
+      "support": 480.0
+    },
+    "Medium": {
+      "precision": 0.6008869179600886,
+      "recall": 0.5469223007063572,
+      "f1-score": 0.5726360274696249,
+      "support": 991.0
+    },
+    "accuracy": 0.5752620545073375,
+    "macro avg": {
+      "precision": 0.55937613459637,
+      "recall": 0.5687619679718977,
+      "f1-score": 0.5626092728727254,
+      "support": 2385.0
+    },
+    "weighted avg": {
+      "precision": 0.5804094708707811,
+      "recall": 0.5752620545073375,
+      "f1-score": 0.5766813626820142,
+      "support": 2385.0
+    }
+  },
+  "confusion_matrix": {
+    "labels": [
+      "Low",
+      "Medium",
+      "High"
+    ],
+    "matrix": [
+      [
+        254,
+        137,
+        89
+      ],
+      [
+        194,
+        542,
+        255
+      ],
+      [
+        115,
+        223,
+        576
+      ]
+    ]
+  },
+  "warnings": [],
+  "model_saved": true
+}

@@ -1,0 +1,4 @@
+# Needed only for the transformer sentiment model (installed separately, about 1 GB).
+# On Windows, pip installs the CPU version of torch by default, which is what we want.
+torch
+transformers>=4.40

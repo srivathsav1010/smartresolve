@@ -1,0 +1,20 @@
+# Local credentials, private tickets and model caches
+/.venv/
+/backup/
+/data/
+/*.txt
+!/requirements*.txt
+.env*
+*.db*
+*.sqlite*
+*.key
+*.pem
+*.log
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.ruff_cache/
+.vscode/
+.idea/
+smartresolve_tickets*.csv

@@ -1,0 +1,62 @@
+[
+  {
+    "title": "Double or duplicate charge on my card",
+    "content": "Demo content. If you see the same order charged twice, it is usually a temporary authorization hold that disappears within 3 to 5 business days. If both charges are still shown as completed after 5 business days, reply with your order number and the last four digits of the card. Our billing team will verify the order and refund the extra charge to the original payment method. Refunds take 5 to 7 business days to appear.",
+    "category": "Billing and Payments"
+  },
+  {
+    "title": "How to request a refund",
+    "content": "Demo content. Refunds can be requested within 30 days of purchase. Open your order, choose 'Request refund' and select a reason. Approved refunds are returned to the original payment method within 5 to 7 business days. Digital products that have been downloaded or activated are not refundable.",
+    "category": "Billing and Payments"
+  },
+  {
+    "title": "Cannot log in or sign in to your account",
+    "content": "Demo content. First check that the email address is correct and that Caps Lock is off. Use 'Forgot password' on the sign-in page to get a reset link. After 5 failed attempts the account is locked for 15 minutes, so wait before trying again. If you have used the reset link and still cannot sign in, contact support with the email address on the account.",
+    "category": "Technical Support"
+  },
+  {
+    "title": "Password reset email not arriving",
+    "content": "Demo content. Reset emails normally arrive within 5 minutes. Check your spam or junk folder and make sure you typed the same email address you registered with. Request only one reset at a time, because each new request cancels the previous link. If no email arrives after 15 minutes, contact support so we can check the address on the account.",
+    "category": "Technical Support"
+  },
+  {
+    "title": "How to change the email address on your account",
+    "content": "Demo content. Go to Account Settings, open the Profile tab and choose 'Change email'. Enter the new address and confirm it with the verification code we send to the new address. Your order history stays attached to the account. You can change the email address up to three times per year.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "Mobile app crashes or closes when opened",
+    "content": "Demo content. Update the app to the latest version from your app store. Then restart the phone, and if the problem continues, clear the app cache in the phone settings (Settings, Apps, SmartResolve Demo, Storage, Clear cache). As a last step, uninstall and reinstall the app; your data is stored in your account and is not lost.",
+    "category": "Technical Support"
+  },
+  {
+    "title": "Requesting an invoice or receipt",
+    "content": "Demo content. Invoices for each order are available under Orders, then Download invoice. For a monthly subscription, invoices are listed under Account Settings, then Billing history. If an invoice needs a company name or tax number, reply with the details and the order number and billing will issue a corrected copy.",
+    "category": "Billing and Payments"
+  },
+  {
+    "title": "Suspected fraud or unauthorized use of your account",
+    "content": "Demo content. If you think your account was hacked or your card was used without your permission, change your password immediately and sign out of all devices from Account Settings, Security. Then contact your bank to block the card. Reply to this ticket with the order numbers you do not recognize so the security team can review them. Never share your password or verification codes with anyone.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "Website or service outage",
+    "content": "Demo content. When the service is down, check the status page for the current incident and the estimated recovery time. Our team is notified automatically and works on outages first. You do not need to open a new ticket for the same outage; updates are posted on the status page.",
+    "category": "Service Outages and Maintenance"
+  },
+  {
+    "title": "How to cancel your subscription",
+    "content": "Demo content. Go to Account Settings, open Subscription and choose 'Cancel subscription'. You keep access until the end of the current billing period and you will not be charged again. Cancelling does not automatically refund the current period.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "Order not delivered or delayed",
+    "content": "Demo content. Standard delivery takes 3 to 7 business days. Use the tracking link in your confirmation email to see the latest status. If the tracking has not moved for 7 days, or the package is more than 10 business days late, reply with your order number and we will start a delivery investigation.",
+    "category": "Returns and Exchanges"
+  },
+  {
+    "title": "Returning or exchanging a product",
+    "content": "Demo content. Items can be returned within 30 days in their original packaging. Start the return from your order page and print the prepaid label. When the item reaches our warehouse, the refund or exchange is processed within 5 business days.",
+    "category": "Returns and Exchanges"
+  }
+]

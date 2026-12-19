@@ -1,0 +1,63 @@
+id,subject,description,priority,sentiment,dup_group,gate_expect
+1,How do I change my email,I would like to update the email address linked to my account. Where do I do this?,Low,Neutral,A,answer
+2,Update account email,Can you tell me how to switch my account to a new email address?,Low,Neutral,A,
+3,Change email address on profile,My old email is no longer used. How can I replace it with my new one?,Low,Neutral,A,
+4,Charged twice for my order,My card was charged two times for order 4471. Please refund the extra payment.,High,Negative,B,answer
+5,Double payment,I can see the same payment on my statement twice for one purchase. I need the duplicate charge reversed.,High,Negative,B,
+6,Duplicate charge on card,There are two identical charges from your company on my card this week.,High,Negative,B,
+7,Refund request,"I would like a refund for the headphones I bought last week, they stopped working.",Medium,Neutral,C,answer
+8,Please refund my purchase,The item I bought does not work. Can I get my money back?,Medium,Neutral,C,
+9,Cannot sign in,I keep getting an error when I try to log in with my password.,High,Negative,D,answer
+10,Login not working,"I am unable to access my account, the login page rejects my details.",High,Negative,D,
+11,Reset email never arrived,I asked for a password reset 20 minutes ago and nothing has come to my inbox.,Medium,Neutral,E,answer
+12,No password reset email,"The reset link email is not showing up, I checked spam too.",Medium,Neutral,E,
+13,App crashes on launch,The mobile app closes right after opening on my phone. Reinstalling did not help.,High,Negative,F,answer
+14,App keeps closing,Every time I open the app it shuts down by itself.,High,Negative,F,
+15,Need an invoice,Could you send me an invoice for my March subscription for my company records?,Low,Neutral,G,answer
+16,Receipt for my payment,Please provide a receipt for the payment I made on the 3rd.,Low,Neutral,G,
+17,Cancel my subscription,I want to stop my monthly plan from next month. How do I cancel?,Medium,Neutral,H,answer
+18,How to cancel plan,Please tell me the steps to end my subscription.,Medium,Neutral,H,
+19,Order has not arrived,I ordered two weeks ago and the package still has not been delivered.,High,Negative,,answer
+20,Return a product,The shoes I received are the wrong size. How can I exchange them?,Low,Neutral,,answer
+21,Thank you!,Just wanted to say the support team solved my login problem quickly. Great service.,Low,Positive,,
+22,Love the new update,The latest version of the app is much faster. Thanks for the improvement.,Low,Positive,,
+23,Great experience,Delivery was early and the product is exactly as described. Very happy.,Low,Positive,,
+24,Question about plans,What is the difference between your basic and premium plans?,Low,Neutral,,escalate
+25,Do you offer student discounts?,I am a university student. Is there any discount available?,Low,Neutral,,escalate
+26,Feature suggestion,It would be helpful to have a dark mode in the app. Is it planned?,Low,Neutral,,escalate
+27,Unauthorized transactions,Someone used my account to place orders I did not make. I think my account was hacked.,Critical,Negative,I,escalate
+28,Account compromised,I see logins from another country and my password was changed. Help immediately.,Critical,Negative,I,escalate
+29,Fraud on my card through your site,"There are payments to your service I never authorised, this looks like fraud.",Critical,Negative,I,escalate
+30,Website is down,Your whole website has been down for an hour and our business cannot take orders.,Critical,Negative,J,escalate
+31,Service outage,"None of our users can reach the platform, we get a server error. This is urgent.",Critical,Negative,J,
+32,Lost all my data,After the update all my saved projects disappeared. Everything is gone.,Critical,Negative,,escalate
+33,Data deleted,My whole account history has vanished since this morning.,Critical,Negative,,
+34,Slow loading page,"The dashboard takes a long time to load, about 10 seconds, but it works.",Medium,Neutral,,
+35,Wrong item shipped,I received a blue jacket but ordered a black one.,Medium,Neutral,,
+36,Typo on pricing page,"There is a spelling mistake on your pricing page, just letting you know.",Low,Neutral,,
+37,Terrible service,I have been waiting a week for an answer and nobody replies. This is unacceptable and I am very angry.,High,Negative,,
+38,Very disappointed,The product broke after two days. I expected much better quality from you.,Medium,Negative,,
+39,Cannot download my report,The export button gives an error when I try to download my monthly report.,Medium,Neutral,,
+40,Update my phone number,How can I change the phone number on my profile?,Low,Neutral,,escalate
+41,Promo code not working,The code SPRING10 says invalid at checkout. Can you check it?,Medium,Neutral,,
+42,Billing address change,I moved house. Please update the billing address on my account.,Low,Neutral,,
+43,Payment failed but money taken,The payment page showed an error but my bank says the money left my account.,High,Negative,,
+44,Two-factor code not received,I do not receive the SMS code when I log in so I am locked out of my work account.,High,Negative,,
+45,Need help with API,How do I get an API key for integrating your service with our system?,Low,Neutral,,escalate
+46,Account locked,My account is locked after several failed password attempts. When can I try again?,Medium,Neutral,,answer
+47,Is the app available on tablets?,Does your app work on iPad?,Low,Neutral,,escalate
+48,Please delete my data,I want all my personal data deleted from your systems under privacy law.,Medium,Neutral,,escalate
+49,Great support,Agent Priya was patient and helped me set everything up. Thank you so much!,Low,Positive,,
+50,Happy with the refund,"Got my refund in two days, very smooth process, thanks.",Low,Positive,,
+51,Subscription renewed by mistake,My plan renewed yesterday but I wanted to cancel. Can I get that charge back?,High,Negative,,
+52,Cannot upload photo,The profile photo upload fails with an error message.,Low,Neutral,,
+53,Screen freezes in app,The app freezes when I open the settings page but works otherwise.,Medium,Neutral,,
+54,Where is my invoice?,I did not get the invoice email for last month.,Low,Neutral,,
+55,Delivery delayed again,This is the third time my delivery is late. I am really frustrated.,High,Negative,,
+56,How do I refund an order?,What are the steps to ask for my money back on an order?,Medium,Neutral,C,answer
+57,Excellent product,Works perfectly and setup took two minutes. Five stars.,Low,Positive,,
+58,Security warning on login page,My browser shows a warning that your login page is not secure.,High,Neutral,,
+59,Need to speak to a manager,I want to complain about how my last ticket was handled. Please escalate to a manager.,High,Negative,,escalate
+60,Opening hours,What time is your phone support open?,Low,Neutral,,escalate
+61,Thanks for the quick fix,The crash I reported is gone after the update. Thank you!,Low,Positive,,
+62,Smooth checkout,"Checkout was quick and easy, no problems at all. Nice work.",Low,Positive,,

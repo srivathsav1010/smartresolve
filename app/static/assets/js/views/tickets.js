@@ -1,0 +1,330 @@
+import { h, icon, api, session, toast, openDialog, confirmDialog, field, emptyState, loadingBlock, banner, timeAgo, fullTime, statusTag, statusLabel, priorityChip, slaText, minsText, initials, plural, debounce, PRIORITY_RANK } from "../core.js";
+
+const REASON = {
+  no_draft: "No knowledge-base article matched, so the assistant had nothing reliable to say.",
+  ungrounded: "The assistant's reply was not fully backed by the article, so it was not sent.",
+  priority: "Critical tickets always go to a person.",
+  ai_unavailable: "The AI model could not be reached at the time.",
+  pipeline_error: "Something went wrong while processing the ticket.",
+};
+const CITE = /\s*[\[(]\s*KB[-\s]?\d+(?:\s*[,;]\s*(?:KB[-\s]?)?\d+)*\s*[\])]/gi;
+
+/* =====================================================================
+   One ticket: conversation, facts, assistant decision, reply box.
+   Used by the staff desk (beside the queue) and by the customer ticket page.
+   ===================================================================== */
+export function ticketDetail({ container, id, onChanged, back }) {
+  const me = session.me, staff = me.role !== "customer";
+  let ticket = null, alive = true, pollTimer = null, composer = null, composerKey = "";
+  const headEl = h("div", { class: "ticket-head" }), mainEl = h("div"), sideEl = h("aside", { class: "side", "aria-label": "Ticket details" });
+  const threadEl = h("div", { class: "thread", "aria-live": "polite" }), actionEl = h("div"), composerHost = h("div");
+  mainEl.append(threadEl, actionEl, composerHost);
+  const wrap = h("article", { class: "ticket" + (staff ? "" : " solo") }, headEl, mainEl, staff ? sideEl : null);
+  container.replaceChildren(wrap);
+
+  async function load(first) {
+    try {
+      const [t, msgs] = await Promise.all([api("/tickets/" + id), api("/tickets/" + id + "/messages")]);
+      if (!alive) return; ticket = t; paint(msgs);
+    } catch (e) {
+      if (!alive) return;
+      if (first) container.replaceChildren(h("div", { class: "detail-empty" }, emptyState("We cannot open this ticket", e.status === 404 || e.status === 403 ? "It may not exist, or it belongs to someone else." : e.message, back || null)));
+    }
+    schedulePoll();
+  }
+  function schedulePoll() {  // while the assistant is still working, look again every few seconds
+    clearTimeout(pollTimer);
+    if (alive && ticket && (ticket.status === "open" || ticket.status === "processing")) pollTimer = setTimeout(() => load(false), 3000);
+  }
+
+  function msgNode(kind, who, when, text, avatarEl) {
+    if (kind === "system") return h("div", { class: "msg system" }, h("div", { class: "msg-body" }, text));
+    return h("div", { class: "msg " + kind }, h("div", { class: "msg-head" }, avatarEl, h("b", who), h("time", { title: fullTime(when) }, timeAgo(when))), h("div", { class: "msg-body" }, text));
+  }
+  function paint(msgs) {
+    const t = ticket;
+    headEl.replaceChildren(
+      back || null,
+      h("div", { class: "muted small" }, "Ticket #" + t.id + " opened " + timeAgo(t.created_at)),
+      h("h1", t.subject),
+      h("div", { class: "facts-inline" }, statusTag(t.status), staff ? priorityChip(t.priority) : null,
+        staff && t.sentiment ? h("span", { class: "small sent-" + t.sentiment }, "Mood: " + t.sentiment.toLowerCase()) : null));
+    threadEl.replaceChildren(msgNode("customer", staff ? "Customer" : "You", t.created_at, t.description, h("span", { class: "avatar" }, staff ? "C" : initials(me.name))));
+    for (const m of msgs) {
+      if (m.author_type === "ai") threadEl.appendChild(msgNode("ai", "Assistant", m.created_at, m.text, h("span", { class: "avatar ai" }, icon("sparkle", 15))));
+      else if (m.author_type === "agent") threadEl.appendChild(msgNode("agent", "Support agent", m.created_at, m.text, h("span", { class: "avatar" }, icon("user", 15))));
+      else threadEl.appendChild(msgNode("system", "", m.created_at, m.text));
+    }
+    paintActions(); if (staff) { paintSide(); paintComposer(); }
+    if (onChanged) onChanged(t);
+  }
+
+  // ---------- customer: waiting banners, rating, "not solved" ----------
+  function paintActions() {
+    const t = ticket; actionEl.replaceChildren();
+    if (t.status === "open" || t.status === "processing") actionEl.appendChild(h("div", { style: { marginTop: "18px" } }, banner("", "clock", h("b", "The assistant is reading your ticket."), h("div", { class: "small" }, "This page updates by itself. It usually takes under a minute."))));
+    else if (t.status === "escalated") actionEl.appendChild(h("div", { style: { marginTop: "18px" } }, staff
+      ? (t.assigned_agent_name ? null : banner("warn", "alert", h("b", "Nobody is assigned yet."), h("div", { class: "small" }, "It will be assigned automatically when an agent has room.")))
+      : banner("", "users", h("b", "A support agent will reply here."), h("div", { class: "small" }, "We will notify you as soon as they do."))));
+    if (!staff && (t.status === "resolved_by_ai" || t.status === "resolved")) actionEl.appendChild(feedback(t));
+  }
+  function feedback(t) {
+    const box = h("section", { style: { marginTop: "26px" }, "aria-label": "Your feedback" });
+    box.appendChild(h("h2", { style: { fontSize: "17px", marginBottom: "4px" } }, "Did this solve your problem?"));
+    const rateHost = h("div", { style: { marginTop: "10px" } }, loadingBlock(1));
+    const solved = h("button", { class: "btn outline", onclick: () => reopenDialog(t) }, icon("users", 16), "No, send it to a person");
+    box.append(h("div", { class: "row wrap", style: { margin: "8px 0 18px" } }, solved), rateHost);
+    (async () => {
+      let rating = 0, comment = "";
+      try { const old = await api("/tickets/" + t.id + "/csat"); rating = old.rating; comment = old.comment; } catch (e) { /* 404 = not rated yet */ }
+      if (!alive) return;
+      const msg = h("span", { class: "small", role: "status" });
+      const ta = h("textarea", { class: "textarea", maxlength: 1000, placeholder: "Anything we could do better? (optional)", style: { minHeight: "72px" } }); ta.value = comment;
+      const radios = [1, 2, 3, 4, 5].map((n) => h("label", {}, h("input", { type: "radio", name: "rate", value: n, checked: n === rating, "aria-label": n + " out of 5" }), h("span", n)));
+      const send = h("button", { class: "btn", onclick: async () => {
+        const chosen = radios.map((l) => l.querySelector("input")).find((i) => i.checked);
+        if (!chosen) { msg.className = "small err-text"; msg.textContent = "Pick a rating from 1 to 5 first."; return; }
+        send.disabled = true;
+        try { await api("/tickets/" + t.id + "/csat", { method: "POST", body: JSON.stringify({ rating: Number(chosen.value), comment: ta.value.trim() }) });
+              msg.className = "small"; msg.textContent = ""; toast("Thanks. Your rating of " + chosen.value + " out of 5 was saved."); send.textContent = "Update rating"; }
+        catch (e) { msg.className = "small err-text"; msg.textContent = e.message; }
+        finally { send.disabled = false; }
+      } }, rating ? "Update rating" : "Send rating");
+      rateHost.replaceChildren(h("div", { class: "muted small", style: { marginBottom: "6px" } }, "How would you rate this answer? 1 is poor, 5 is excellent."),
+        h("div", { class: "rate", role: "radiogroup", "aria-label": "Rating from 1 to 5" }, radios), h("div", { class: "rate-scale" }, h("span", "Poor"), h("span", "Excellent")),
+        h("div", { style: { margin: "10px 0", maxWidth: "520px" } }, ta), h("div", { class: "row" }, send, msg));
+    })();
+    return box;
+  }
+  function reopenDialog(t) {
+    const reason = h("textarea", { class: "textarea", maxlength: 500, placeholder: "What was missing or wrong? (optional)" });
+    openDialog({ title: "Send this to a person", body: h("div", {}, h("p", { class: "muted", style: { marginBottom: "12px" } }, "A support agent will read the whole conversation and reply here."), field("Tell us what went wrong", reason)),
+      actions: [{ label: "Cancel", kind: "outline", run: ({ close }) => close() },
+        { label: "Send to a person", run: async ({ close }) => { await api("/tickets/" + t.id + "/reopen", { method: "POST", body: JSON.stringify({ reason: reason.value.trim() }) }); close(); toast("Sent to a support agent. We will notify you when they reply."); load(false); } }] });
+  }
+
+  // ---------- staff: side panel ----------
+  function paintSide() {
+    const t = ticket, s = slaText(t);
+    sideEl.replaceChildren();
+    const dl = h("dl", { class: "facts" });
+    const row = (k, v) => { dl.append(h("dt", k), h("dd", v)); };
+    row("Priority", priorityChip(t.priority)); row("Mood", t.sentiment ? h("span", { class: "sent-" + t.sentiment }, t.sentiment) : "Pending");
+    row("Topic", t.category || "Not set"); row("Assigned to", t.assigned_agent_name || (t.status === "escalated" ? "Nobody yet" : "Not needed"));
+    row("Opened", fullTime(t.created_at));
+    sideEl.appendChild(h("div", { class: "block" }, h("h2", "Details"), dl));
+    if (me.role === "admin" && t.status === "escalated") sideEl.lastChild.appendChild(h("button", { class: "btn outline sm", style: { marginTop: "12px" }, onclick: () => assignDialog(t) }, icon("users", 15), t.assigned_agent_id ? "Reassign" : "Assign an agent"));
+    if (t.assignment_reason && t.status === "escalated") sideEl.lastChild.appendChild(h("p", { class: "muted tiny", style: { marginTop: "8px" } }, "Why: " + t.assignment_reason));
+    if (s) {
+      sideEl.appendChild(h("div", { class: "block" }, h("h2", "First reply deadline"),
+        h("div", { class: s.cls, style: { fontWeight: 650 } }, s.word + (s.extra ? ", " + s.extra : "")),
+        t.sla_due_at ? h("div", { class: "muted small" }, "Due " + fullTime(t.sla_due_at)) : null));
+    }
+    const dup = h("div", { class: "block" }, h("h2", "Similar tickets"));
+    if (t.possible_duplicate && t.duplicate_of_id) dup.appendChild(h("p", { class: "small", style: { marginBottom: "6px" } }, icon("alert", 14), " Likely the same issue as ", h("a", { href: "#/queue/" + t.duplicate_of_id }, "#" + t.duplicate_of_id), " (match " + t.duplicate_score + ")."));
+    const sim = h("div", { class: "small muted" }, "Looking...");
+    dup.appendChild(sim); sideEl.appendChild(dup);
+    api("/tickets/" + t.id + "/similar").then((list) => {
+      if (!alive) return; sim.replaceChildren();
+      if (!list.length) { sim.textContent = "No similar tickets found."; return; }
+      for (const x of list.slice(0, 4)) sim.appendChild(h("div", { style: { padding: "3px 0" } }, h("a", { href: "#/queue/" + x.ticket_id }, "#" + x.ticket_id), " " + x.subject.slice(0, 40) + (x.subject.length > 40 ? "..." : ""), h("span", { class: "muted" }, "  " + x.score)));
+    }).catch(() => { sim.textContent = ""; });
+    sideEl.appendChild(decisionFold(t));
+  }
+
+  function decisionFold(t) {
+    const body = h("div", { style: { paddingBottom: "12px" } });
+    const d = h("details", { class: "fold" }, h("summary", icon("chevron", 14), "How the assistant decided"), body);
+    let loaded = false;
+    d.addEventListener("toggle", async () => {
+      if (!d.open || loaded) return; loaded = true; body.replaceChildren(loadingBlock(2));
+      try {
+        const g = await api("/tickets/" + t.id + "/gate"), sg = g.signals || {};
+        const pctW = Math.min(100, Math.round(g.score * 100)), thr = Math.min(100, Math.round(g.threshold * 100));
+        body.replaceChildren(
+          h("div", { class: "row", style: { marginBottom: "6px" } }, h("span", { class: "tag " + (g.decision === "auto_resolve" ? "ai" : "warn") }, g.decision === "auto_resolve" ? "Answered automatically" : "Passed to a person")),
+          h("div", { class: "small" }, "Confidence " + g.score + " (needs " + g.threshold + ")"),
+          h("div", { class: "meter", role: "img", "aria-label": "Confidence " + g.score + " against a threshold of " + g.threshold }, h("i", { style: { width: pctW + "%" } }), h("u", { style: { left: thr + "%" } })),
+          g.override ? h("p", { class: "small", style: { marginTop: "8px" } }, REASON[g.override] || g.reason) : h("p", { class: "small muted", style: { marginTop: "8px" } }, g.reason),
+          h("dl", { class: "facts", style: { marginTop: "10px", fontSize: "13px" } },
+            h("dt", "Article match"), h("dd", sg.top_similarity === null || sg.top_similarity === undefined ? "none" : String(sg.top_similarity)),
+            h("dt", "Reply backed by article"), h("dd", Math.round((sg.grounding || 0) * 100) + "%"),
+            h("dt", "Mood penalty"), h("dd", String(sg.sentiment_penalty || 0))),
+          ...(sg.sentence_support || []).map((x) => h("div", { class: "support-line" + (x.supported ? "" : " no") }, icon(x.supported ? "check" : "x", 14), h("span", (x.supported ? "Backed: " : "Not backed: ") + x.sentence))));
+      } catch (e) { body.replaceChildren(h("p", { class: "small muted" }, e.status === 404 ? "No decision was recorded for this ticket (an agent or admin may have handled it directly)." : e.message)); }
+    });
+    return d;
+  }
+
+  async function assignDialog(t) {
+    let agents; try { agents = await api("/admin/agents"); } catch (e) { toast(e.message, "err"); return; }
+    const chosen = { id: t.assigned_agent_id };
+    const list = h("div", { class: "stack", role: "radiogroup", "aria-label": "Agent" });
+    for (const a of agents) {
+      list.appendChild(h("label", { class: "check", style: { alignItems: "flex-start", opacity: a.active ? 1 : .55 } },
+        h("input", { type: "radio", name: "agent", value: a.user_id, checked: a.user_id === chosen.id, onchange: () => { chosen.id = a.user_id; } }),
+        h("span", {}, h("b", a.name), a.active ? "" : " (not taking tickets)", h("div", { class: "muted small" }, (a.skills.join(", ") || "Generalist") + ". " + a.open_tickets + " of " + a.max_open + " open."))));
+    }
+    openDialog({ title: "Assign ticket #" + t.id, body: list, actions: [{ label: "Cancel", kind: "outline", run: ({ close }) => close() }, { label: "Assign", run: async ({ close, fail }) => {
+      if (!chosen.id) return fail("Choose an agent.");
+      const call = (force) => api("/tickets/" + t.id + "/assign", { method: "POST", body: JSON.stringify({ agent_id: chosen.id, force }) });
+      try { await call(false); }
+      catch (e) { if (e.status !== 409) throw e; if (!(await confirmDialog({ title: "This agent is at capacity", message: e.message + " Assign anyway?", confirmLabel: "Assign anyway" }))) return; await call(true); }
+      close(); toast("Ticket #" + t.id + " assigned."); load(false);
+    } }] });
+  }
+
+  // ---------- staff: reply box ----------
+  function paintComposer() {
+    const t = ticket, mine = t.assigned_agent_id === me.id, can = t.status === "escalated" && (me.role === "admin" || mine);
+    const key = [t.id, can].join(":");
+    if (key === composerKey) return;  // never rebuild while someone is typing
+    composerKey = key; composerHost.replaceChildren();
+    if (t.status === "escalated" && !can) composerHost.appendChild(h("div", { style: { marginTop: "22px" } }, banner("", "lock", h("b", (t.assigned_agent_name || "Another agent") + " owns this ticket."), h("div", { class: "small" }, "Only the assigned agent or an administrator can reply."))));
+    if (!can) return;
+    const ta = h("textarea", { class: "textarea text", id: "reply-text", maxlength: 5000, placeholder: "Write your reply to the customer", "aria-label": "Your reply" });
+    const note = h("span", { class: "small muted", role: "status" });
+    const send = (resolve) => async (ev) => {
+      const text = ta.value.trim(); if (text.length < 2) { note.className = "small err-text"; note.textContent = "Write a reply first."; ta.focus(); return; }
+      const btn = ev.currentTarget; btn.disabled = true;
+      try { await api("/tickets/" + t.id + "/reply", { method: "POST", body: JSON.stringify({ text, resolve }) });
+            ta.value = ""; note.textContent = ""; toast(resolve ? "Reply sent and ticket #" + t.id + " resolved." : "Reply sent on ticket #" + t.id + "."); await load(false); }
+      catch (e) { note.className = "small err-text"; note.textContent = e.message; toast("Reply not sent: " + e.message, "err"); }
+      finally { btn.disabled = false; }
+    };
+    const useDraft = (d, from) => { if (d && !d.no_answer && d.text) { ta.value = d.text.replace(CITE, "").trim(); note.className = "small muted"; note.textContent = from + " Edit it before sending."; return true; } return false; };
+    const gen = h("button", { class: "btn outline sm", type: "button", onclick: async () => {
+      gen.disabled = true; note.className = "small muted"; note.replaceChildren(h("span", { class: "spinner" }), " Drafting. The local model can take up to a minute.");
+      try { const d = await api("/tickets/" + t.id + "/draft", { method: "POST" }); if (!useDraft(d, "New draft from the assistant.")) { note.textContent = "The assistant found no answer in the knowledge base."; } }
+      catch (e) { note.className = "small err-text"; note.textContent = e.message; } finally { gen.disabled = false; }
+    } }, icon("sparkle", 15), "Draft with assistant");
+    const sel = h("select", { class: "select", style: { width: "auto", minHeight: "32px", fontSize: "14px" }, "aria-label": "Insert a saved reply" }, h("option", { value: "" }, "Insert a saved reply"));
+    const byId = {};
+    api("/canned?ticket_id=" + t.id).then((list) => { for (const c of list) { byId[c.id] = c; sel.appendChild(h("option", { value: c.id }, c.category + ": " + c.title)); } if (!list.length) sel.firstChild.textContent = "No saved replies yet"; }).catch(() => {});
+    sel.addEventListener("change", () => { const c = byId[sel.value]; if (!c) return; ta.value = ta.value.trim() ? ta.value.replace(/\s+$/, "") + "\n\n" + c.body : c.body; note.className = "small muted"; note.textContent = "Saved reply inserted. Edit it before sending."; sel.value = ""; ta.focus(); });
+    composerHost.appendChild(h("section", { class: "composer", "aria-label": "Reply to customer" }, ta, h("div", { class: "bar" }, sel, gen, h("span", { class: "grow" }), note,
+      h("button", { class: "btn outline", onclick: send(false) }, icon("send", 15), "Send reply"), h("button", { class: "btn", onclick: send(true) }, icon("check", 15), "Send and resolve"))));
+    api("/tickets/" + t.id + "/drafts").then((list) => { if (alive && !ta.value && list.length) useDraft(list.find((x) => !x.no_answer && x.text), "The assistant's latest draft is filled in."); }).catch(() => {});
+  }
+
+  load(true);
+  return { refresh: () => load(false), destroy: () => { alive = false; clearTimeout(pollTimer); } };
+}
+
+/* =====================================================================
+   Staff desk: queue on the left, the open ticket on the right.
+   ===================================================================== */
+const SCOPES = [["needs", "Needs a person"], ["ai", "Answered by AI"], ["done", "Resolved"], ["all", "Everything"]];
+function inScope(t, scope) {
+  if (scope === "needs") return t.status === "escalated" || t.status === "open" || t.status === "processing";
+  if (scope === "ai") return t.status === "resolved_by_ai"; if (scope === "done") return t.status === "resolved"; return true;
+}
+export async function deskView({ root, parts, go }) {
+  const me = session.me;
+  const state = { scope: "needs", q: "", priority: "", mine: me.role === "agent", sort: "urgent", tickets: [], selected: parts[1] ? Number(parts[1]) : null, shown: 40 };
+  let detail = null, detailId = null;
+  const listHost = h("div", { class: "queue", role: "list", "aria-label": "Tickets" }), summary = h("p", { class: "summary", "aria-live": "polite" });
+  const search = h("input", { class: "input", type: "search", placeholder: "Search by subject or number", "aria-label": "Search tickets", id: "queue-search" });
+  const segHost = h("div", { class: "seg", role: "group", "aria-label": "Show" });
+  const prio = h("select", { class: "select", "aria-label": "Priority" }, h("option", { value: "" }, "Any priority"), ...["Critical", "High", "Medium", "Low"].map((p) => h("option", { value: p }, p)));
+  const sort = h("select", { class: "select", "aria-label": "Sort" }, h("option", { value: "urgent" }, "Most urgent first"), h("option", { value: "newest" }, "Newest first"));
+  const mine = h("input", { type: "checkbox", checked: state.mine }); const mineLab = h("label", { class: "check small" }, mine, "Assigned to me");
+  const detailHost = h("section", { class: "pane pane-detail", "aria-label": "Ticket" });
+  const desk = h("div", { class: "desk", "data-open": String(!!state.selected) },
+    h("section", { class: "pane pane-list", "aria-label": "Queue" },
+      h("div", { class: "list-head" }, h("div", { class: "row between" }, h("h1", "Queue"), h("button", { class: "btn quiet sm", onclick: () => load(true), "aria-label": "Refresh" }, icon("refresh", 15))), summary,
+        h("div", { class: "tools" }, h("div", { class: "search" }, icon("search", 16), search), segHost, h("div", { class: "row wrap" }, prio, sort, me.role === "agent" ? mineLab : null))),
+      listHost), detailHost);
+  root.replaceChildren(desk);
+
+  function counts() {
+    const waiting = state.tickets.filter((t) => t.status === "escalated");
+    const unassigned = waiting.filter((t) => !t.assigned_agent_id).length, risk = waiting.filter((t) => t.sla_state === "at_risk" || t.sla_state === "breached").length;
+    summary.replaceChildren();
+    if (!waiting.length) { summary.append("Nothing is waiting for a person. The assistant is handling new tickets."); return; }
+    summary.append(h("b", String(waiting.length)), " waiting for a person");
+    if (risk) summary.append(", ", h("b", String(risk)), risk === 1 ? " near or past its deadline" : " near or past their deadline");
+    if (unassigned) summary.append(", ", h("b", String(unassigned)), " not assigned yet");
+    summary.append(".");
+  }
+  function visible() {
+    const q = state.q.trim().toLowerCase();
+    let list = state.tickets.filter((t) => inScope(t, state.scope) && (!state.priority || t.priority === state.priority) && (!state.mine || t.assigned_agent_id === me.id)
+      && (!q || t.subject.toLowerCase().includes(q) || ("#" + t.id) === q || String(t.id) === q));
+    const rank = (t) => (PRIORITY_RANK[t.priority] ?? 4);
+    if (state.sort === "newest") list.sort((a, b) => b.id - a.id);
+    else list.sort((a, b) => (a.status === "escalated" ? 0 : 1) - (b.status === "escalated" ? 0 : 1) || rank(a) - rank(b) || (a.sla_minutes_left ?? 1e9) - (b.sla_minutes_left ?? 1e9) || b.id - a.id);
+    return list;
+  }
+  function drawSeg() {
+    segHost.replaceChildren(...SCOPES.map(([k, label]) => { const n = state.tickets.filter((t) => inScope(t, k) && (!state.mine || t.assigned_agent_id === me.id)).length;
+      return h("button", { type: "button", "aria-pressed": String(state.scope === k), onclick: () => { state.scope = k; state.shown = 40; draw(); } }, label, k === "needs" || k === "ai" ? h("span", { class: "count" }, String(n)) : null); }));
+  }
+  function rowFor(t) {
+    const s = slaText(t);
+    return h("a", { class: "q-row", role: "listitem", href: "#/queue/" + t.id, "data-priority": t.priority || "", "aria-current": state.selected === t.id ? "true" : null },
+      h("div", { class: "q-line" }, h("span", { class: "q-title" }, t.subject), s && t.status === "escalated" ? h("span", { class: "tiny nowrap " + s.cls }, s.word) : null),
+      h("div", { class: "q-meta" }, h("span", "#" + t.id), priorityChip(t.priority), statusTag(t.status),
+        t.sentiment === "Negative" ? h("span", { class: "sent-Negative" }, "Upset") : null,
+        t.status === "escalated" ? h("span", t.assigned_agent_name || "Unassigned") : null,
+        t.possible_duplicate ? h("span", { class: "tag warn" }, "Possible duplicate") : null, h("span", timeAgo(t.created_at))));
+  }
+  function draw() {
+    counts(); drawSeg();
+    const list = visible(), part = list.slice(0, state.shown); listHost.replaceChildren();
+    if (!list.length) listHost.appendChild(emptyState(state.tickets.length ? "No tickets match" : "No tickets yet", state.tickets.length ? "Try another filter or clear the search." : "New tickets will appear here as soon as customers send them.",
+      state.q || state.priority || state.mine ? h("button", { class: "btn outline sm", onclick: () => { state.q = ""; search.value = ""; state.priority = ""; prio.value = ""; state.mine = false; mine.checked = false; draw(); } }, "Clear filters") : null));
+    for (const t of part) listHost.appendChild(rowFor(t));
+    if (list.length > part.length) listHost.appendChild(h("div", { style: { padding: "14px", textAlign: "center" } }, h("button", { class: "btn outline sm", onclick: () => { state.shown += 40; draw(); } }, "Show " + Math.min(40, list.length - part.length) + " more")));
+  }
+  function showDetail() {
+    desk.dataset.open = String(!!state.selected);
+    if (!state.selected) { if (detail) detail.destroy(); detail = null; detailId = null; detailHost.replaceChildren(h("div", { class: "detail-empty" }, emptyState("Pick a ticket", "Choose one from the queue to read the conversation and reply."))); return; }
+    if (detailId === state.selected) return;
+    if (detail) detail.destroy(); detailId = state.selected;
+    const backBtn = h("a", { class: "btn quiet sm back-link", href: "#/queue", style: { marginLeft: "-8px" } }, icon("left", 15), "Back to queue");
+    detail = ticketDetail({ container: detailHost, id: state.selected, back: backBtn, onChanged: (t) => { const i = state.tickets.findIndex((x) => x.id === t.id); if (i >= 0) { state.tickets[i] = { ...state.tickets[i], ...t }; draw(); } } });
+  }
+  async function load(manual) {
+    try { state.tickets = await api("/tickets"); draw(); showDetail(); if (manual) toast("Queue refreshed."); }
+    catch (e) { listHost.replaceChildren(banner("err", "alert", e.message)); }
+  }
+  search.addEventListener("input", debounce(() => { state.q = search.value; state.shown = 40; draw(); }, 150));
+  prio.addEventListener("change", () => { state.priority = prio.value; draw(); }); sort.addEventListener("change", () => { state.sort = sort.value; draw(); });
+  mine.addEventListener("change", () => { state.mine = mine.checked; draw(); });
+  const onKey = (e) => { if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); search.focus(); } };
+  document.addEventListener("keydown", onKey);
+  showDetail(); await load(false);
+  return {
+    refresh: async (info) => {
+      await load(false); if (detail && !(info && info.redraw)) await detail.refresh();
+    },
+    onRoute: (p) => { state.selected = p[1] ? Number(p[1]) : null; draw(); showDetail(); },
+    destroy: () => { document.removeEventListener("keydown", onKey); if (detail) detail.destroy(); },
+  };
+}
+/* =====================================================================
+   Customer: all my tickets, and one ticket.
+   ===================================================================== */
+export async function customerTicketsView({ root, go }) {
+  const state = { filter: "all", tickets: [] };
+  const seg = h("div", { class: "seg", role: "group", "aria-label": "Show" }), host = h("div");
+  root.replaceChildren(h("div", { class: "page narrow" }, h("div", { class: "page-head" }, h("div", {}, h("h1", "My tickets"), h("p", { class: "lede" }, "Everything you have asked us, with the latest status.")), h("a", { class: "btn", href: "#/home" }, icon("plus", 16), "New ticket")), seg, h("div", { style: { marginTop: "14px", borderTop: "1px solid var(--rule)" } }, host)));
+  function draw() {
+    const open = state.tickets.filter((t) => t.status !== "resolved" && t.status !== "resolved_by_ai");
+    const list = state.filter === "open" ? open : state.filter === "done" ? state.tickets.filter((t) => !open.includes(t)) : state.tickets;
+    seg.replaceChildren(...[["all", "All", state.tickets.length], ["open", "Waiting", open.length], ["done", "Answered", state.tickets.length - open.length]].map(([k, l, n]) => h("button", { type: "button", "aria-pressed": String(state.filter === k), onclick: () => { state.filter = k; draw(); } }, l, h("span", { class: "count" }, String(n)))));
+    host.replaceChildren();
+    if (!list.length) { host.appendChild(emptyState(state.tickets.length ? "Nothing here" : "No tickets yet", state.tickets.length ? "Try another filter." : "When you need help, tell us what is wrong and we will take it from there.", h("a", { class: "btn", href: "#/home" }, "Ask for help"))); return; }
+    for (const t of list) host.appendChild(h("a", { class: "t-row", href: "#/tickets/" + t.id },
+      h("div", { class: "row between", style: { alignItems: "baseline" } }, h("b", t.subject), statusTag(t.status)), h("div", { class: "muted small", style: { marginTop: "3px" } }, "Ticket #" + t.id + ", sent " + timeAgo(t.created_at))));
+  }
+  async function load() { try { state.tickets = await api("/tickets/mine"); draw(); } catch (e) { host.replaceChildren(banner("err", "alert", e.message)); } }
+  await load(); return { refresh: load };
+}
+export async function ticketPageView({ root, parts }) {
+  const host = h("div"); root.replaceChildren(host);
+  const back = h("a", { class: "btn quiet sm", href: "#/tickets", style: { marginLeft: "-8px" } }, icon("left", 15), "All tickets");
+  const d = ticketDetail({ container: host, id: Number(parts[1]), back });
+  return { refresh: () => d.refresh(), destroy: d.destroy };
+}
