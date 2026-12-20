@@ -119,6 +119,41 @@ def test_groundedness_empty_inputs():
 
 
 # ---------- pipeline through the API ----------
+def test_incomplete_email_procedure_is_not_sent(client, db_session, kb, on):
+    aid = email_article_id(db_session)
+    set_llm(FakeLLM(f"Open the Profile tab and choose Change email. [KB-{aid}]"))
+    cust = register_customer(client, "incomplete@test.com")
+    t = client.post("/tickets", json=EMAIL, headers=cust).json()
+    decision = db_session.query(GateDecision).one()
+    assert decision.override == "incomplete" and decision.decision == gate.ESCALATE
+    msgs = client.get(f"/tickets/{t['id']}/messages", headers=cust).json()
+    assert [m["author_type"] for m in msgs] == ["system"]
+
+
+@pytest.mark.parametrize("text", [
+    "Reply with your order number and the last four digits of the card.",
+    "Please provide your order number.",
+    "Our billing team will verify the order.",
+    "Please provide the details and I will issue a corrected copy.",
+])
+def test_follow_up_blocks_even_high_scoring_answers(text):
+    decision = _decide(reply=text)
+    assert decision.score >= decision.threshold and decision.override == "follow_up"
+    assert decision.decision == gate.ESCALATE
+    assert _decide(reply=text, final_priority="Critical").override == "priority"
+
+
+def test_partial_billing_advice_does_not_close_dispute():
+    article = json.loads(SAMPLE.read_text(encoding="utf-8"))[0]["content"]
+    assert _decide(reply="Wait 5 business days.", primary_article=article).override == "follow_up"
+
+
+def test_refund_deadline_must_be_present():
+    article = "Refunds can be requested within 30 days of purchase."
+    assert _decide(reply="Open your order.", primary_article=article).override == "incomplete"
+    assert _decide(reply=article, primary_article=article).decision == gate.AUTO_RESOLVE
+
+
 def test_grounded_neutral_ticket_is_auto_resolved(client, db_session, kb, on, admin_headers):
     aid = email_article_id(db_session)
     fake = FakeLLM(EMAIL_REPLY.format(id=aid))
@@ -216,6 +251,37 @@ def _resolved_ticket(client, db_session, email="r@test.com"):
     cust = register_customer(client, email)
     t = client.post("/tickets", json=EMAIL, headers=cust).json()
     return cust, t["id"]
+
+
+def test_confirmation_is_independent_of_rating_and_can_be_reopened(client, db_session, kb, on, admin_headers):
+    cust, tid = _resolved_ticket(client, db_session)
+    path = f"/tickets/{tid}"
+    other = register_customer(client, "other-confirm@test.com")
+    assert client.post(path + "/confirm", headers=other).status_code == 404
+    assert client.post(path + "/confirm", headers=admin_headers).status_code == 403
+    first = client.post(path + "/confirm", headers=cust).json()
+    assert first["system_event"] == "confirmed"
+    assert client.post(path + "/confirm", headers=cust).json()["id"] == first["id"]
+    assert client.get(path + "/messages", headers=cust).json()[-1] == first
+    assert client.get(path, headers=cust).json()["status"] == "resolved_by_ai"
+    assert client.get("/csat/summary", headers=admin_headers).json()["responses"] == 0
+    assert client.post(path + "/reopen", json={}, headers=cust).is_success
+    assert client.post(path + "/confirm", headers=cust).status_code == 409
+    assert client.post(path + "/reply", headers=admin_headers, json={"text": "New answer", "resolve": True}).is_success
+    assert client.post(path + "/confirm", headers=cust).json()["id"] != first["id"]
+
+
+def test_billing_copy_and_gate():
+    from app.routers.drafts import agent_copy
+
+    promise = "Our billing team will verify the order and refund the extra charge."
+    assert gate.review_reason(promise, "")[0] == "follow_up"
+    request = "Please provide your order number and the last four digits of your card."
+    copy = agent_copy(f"{request} {promise} {request} [KB-1]", "Negative")
+    assert copy.startswith("I'm sorry") and "eligibility" in copy
+    assert copy.count(request) == 1 and promise not in copy and "[KB-" not in copy
+    assert agent_copy("Open Settings. Open Settings.", "Neutral") == "Open Settings."
+    assert agent_copy("", "Negative") == ""
 
 
 def test_customer_can_reopen_an_ai_answer(client, db_session, kb, on, admin_headers):

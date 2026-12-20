@@ -123,6 +123,7 @@ class KBHit(BaseModel):
 
 
 class DraftOut(BaseModel):
+    agent_text: str = ""
     id: int
     ticket_id: int
     text: str
@@ -142,6 +143,8 @@ class MessageOut(BaseModel):
     id: int
     author_type: str
     text: str
+    reopen_reason: str | None = None
+    system_event: str | None = None
     created_at: datetime
 
 
@@ -179,6 +182,10 @@ class AgentIn(BaseModel):
 class AssignIn(BaseModel):
     agent_id: int
     force: bool = False  # admin may exceed the agent's capacity on purpose
+
+
+class CustomerReplyIn(BaseModel):
+    text: ReplyText
 
 
 class AgentReplyIn(BaseModel):

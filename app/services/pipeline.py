@@ -18,7 +18,7 @@ from app.ai.llm import LLMUnavailable
 from app.ai.rag import draft_reply
 from app.ai.triage import triage_ticket
 from app.deps import log_action
-from app.models import GateDecision, ReplyDraft, Ticket, TicketEmbedding, TicketMessage, utcnow
+from app.models import HUMAN_NOTE, GateDecision, ReplyDraft, Ticket, TicketEmbedding, TicketMessage, utcnow
 
 logger = logging.getLogger(__name__)
 CLOSE_SESSION = True  # tests keep their shared session open
@@ -29,7 +29,6 @@ STATUS_OPEN = "open"
 STATUS_PROCESSING = "processing"  # claimed by one worker; stops two workers deciding the same ticket
 STATUS_AI = "resolved_by_ai"
 STATUS_ESCALATED = "escalated"
-HUMAN_NOTE = "Thank you. Your request has been passed to a support agent, who will reply as soon as possible."
 
 
 def customer_text(text: str) -> str:
@@ -78,7 +77,7 @@ def _apply(db, ticket: Ticket, d: gate.GateDecision, draft_row: ReplyDraft | Non
     from app.services.events import notify_customer
 
     if ticket.status == STATUS_ESCALATED:
-        notify_customer(db, ticket, "escalated", f"Ticket #{ticket.id} was passed to a support agent, who will reply as soon as possible.")
+        notify_customer(db, ticket, "escalated", f"Ticket #{ticket.id} was sent to support.")
         route_to_human(db, ticket)
     else:
         notify_customer(db, ticket, "ai_resolved", f"Ticket #{ticket.id} was answered by the AI assistant. Please check the reply and rate it, or press Not solved.")
@@ -152,6 +151,7 @@ def _process(db, ticket_id: int) -> None:
         _apply(db, ticket, d, None)
         return
 
+    articles = []
     if draft.text:  # keep every draft, so an agent can start from it
         draft_row = ReplyDraft(
             ticket_id=ticket.id, text=draft.text, no_answer=int(draft.no_answer), reason=draft.reason,
@@ -173,6 +173,7 @@ def _process(db, ticket_id: int) -> None:
         sentiment=triage.sentiment, sentiment_confidence=triage.sentiment_confidence,
         grounding=grounding_score, has_draft=bool(draft.text and not draft.no_answer),
         draft_reason=draft.reason, possible_duplicate=duplicate,
+        reply=draft.text, primary_article=articles[0].content if articles else "",
     )
     d.signals["sentence_support"] = details
     d.signals["sources"] = draft.sources

@@ -65,6 +65,49 @@ def test_search_with_empty_kb_and_other_engine(db_session, kb):
     assert store.search(db_session, "anything") != []
 
 
+FOLLOWUP = ("My order reference is DEMO-12345. Both transactions are showing as completed. "
+            "Please investigate the duplicate payment.")
+
+
+def test_completed_duplicate_charge_draft(client, db_session, kb, admin_headers, monkeypatch):
+    from app.models import Ticket
+
+    monkeypatch.setenv("SMARTRESOLVE_KB_MIN_SCORE", "0")
+    cust = register_customer(client, "duplicate@test.com")
+    tid = client.post("/tickets", json={"subject": "Charged twice for the same order",
+        "description": "You charged me twice for the same order. I want my money back immediately."},
+        headers=cust).json()["id"]
+    ticket = db_session.get(Ticket, tid)
+    ticket.status, ticket.sentiment = "escalated", "Negative"
+    db_session.commit()
+    path = f"/tickets/{tid}"
+    assert client.post(path + "/messages", headers=cust, json={"text": FOLLOWUP}).is_success
+    fake = FakeLLM("Customer feedback: " + FOLLOWUP)
+    set_llm(fake)
+    result = client.post(path + "/draft", headers=admin_headers).json()
+    text = result["agent_text"]
+    assert not fake.calls and result["cited_ids"]
+    assert text.count("DEMO-12345") == 1 and "both charges show as completed" in text
+    assert "whether a refund is due" in text and "sorry" in text
+    assert "Customer feedback" not in text and "order number" not in text
+    assert len(client.get(path + "/messages", headers=cust).json()) == 1
+    assert ticket.status == "escalated"
+
+
+@pytest.mark.parametrize("bad", [
+    "Customer feedback: " + FOLLOWUP,
+    "Step 1: Reply to this ticket with your order number and the last four digits of the card.",
+    "Step 1: Reply to this ticket with the order number DEMO-12345 so the billing team can verify it.",
+])
+def test_no_echo_or_repeated_order_request(db_session, kb, bad, monkeypatch):
+    monkeypatch.setenv("SMARTRESOLVE_KB_MIN_SCORE", "0")
+    fake = FakeLLM(bad)
+    set_llm(fake)
+    draft = draft_reply(db_session, DOUBLE["subject"], DOUBLE["description"],
+                        for_agent=True, feedback="My order reference is DEMO-12345.")
+    assert fake.calls and draft.no_answer and not draft.text
+
+
 # ---------- prompt and RAG ----------
 def test_prompt_contains_context_and_grounding_rules(db_session, kb):
     found = store.search(db_session, DOUBLE["description"], top_k=2)
@@ -171,6 +214,42 @@ def test_kb_admin_crud_and_roles(client, admin_headers, agent_headers):
     assert client.post("/kb", json={"title": "ab", "content": "short"}, headers=admin_headers).status_code == 422
 
 
+@pytest.mark.parametrize("author,reason", [("ai", "Where do I enter the verification code?"), ("agent", "")])
+def test_reopened_draft_uses_feedback_and_rejects_repetition(
+    client, admin_headers, db_session, kb, author, reason,
+):
+    from app.models import Ticket, TicketMessage
+
+    cust = register_customer(client, "retry@test.com")
+    data = {"subject": "Change email address", "description": "How do I change my email address?"}
+    tid = client.post("/tickets", json=data, headers=cust).json()["id"]
+    ticket = db_session.get(Ticket, tid)
+    ticket.status = "resolved_by_ai" if author == "ai" else "resolved"
+    db_session.add(TicketMessage(ticket_id=tid, author_type=author, text="1. Open the Profile tab."))
+    db_session.commit()
+    base = f"/tickets/{tid}"
+    reopened = client.post(base + "/reopen", json={"reason": reason}, headers=cust)
+    assert reopened.json()["reopen_reason"] == reason
+    before = client.get(base + "/messages", headers=admin_headers).json()
+    assert before[-1]["reopen_reason"] == reason and before[-2]["reopen_reason"] is None
+    fake = FakeLLM("OPEN THE PROFILE TAB! [KB-5]")
+    set_llm(fake)
+    rejected = client.post(base + "/draft", headers=admin_headers).json()
+    assert rejected["no_answer"] and rejected["text"] == "" and "repeated" in rejected["reason"]
+    prompt = fake.calls[-1][1]["content"]
+    assert "Previous answer: 1. Open the Profile tab." in prompt
+    assert "Customer feedback: " + (reason or "No reason given.") in prompt
+    fake.reply = "Enter the new address and confirm it with the verification code."
+    revised = client.post(base + "/draft", headers=admin_headers).json()
+    assert not revised["no_answer"] and revised["text"] == fake.reply
+    assert client.get(base + "/messages", headers=admin_headers).json() == before
+    assert client.get(base, headers=cust).json()["status"] == "escalated"
+    followup = "How do I confirm the new email address?"
+    assert client.post(base + "/messages", headers=cust, json={"text": followup}).status_code == 201
+    assert client.post(base + "/draft", headers=admin_headers).is_success
+    assert "Customer feedback: " + followup in fake.calls[-1][1]["content"]
+
+
 def test_draft_endpoint_end_to_end(client, agent_headers, admin_headers, db_session, kb):
     set_llm(FakeLLM())
     cust = register_customer(client, "dr@test.com")
@@ -273,3 +352,64 @@ def test_prompt_preserves_completion_requirements():
     assert "2 to 4" not in SYSTEM_PROMPT
     assert "final confirmation" in SYSTEM_PROMPT and "waiting periods" in SYSTEM_PROMPT
     assert "staff intervention" in AUTO_REPLY_RULE and "more information from the customer" in AUTO_REPLY_RULE
+
+
+def test_agent_and_auto_drafts_use_different_instructions(db_session, kb):
+    fake = FakeLLM("Demo content. Wait 5 business days.")
+    set_llm(fake)
+    for agent in (False, True):
+        draft = draft_reply(db_session, DOUBLE["subject"], DOUBLE["description"], for_agent=agent)
+        assert draft.text == "Wait 5 business days."
+    auto, staff = fake.calls
+    assert auto[0]["content"] == AUTO_REPLY_RULE
+    assert "complete sentences" in auto[0]["content"]
+    assert staff[0]["content"] == SYSTEM_PROMPT
+    assert auto[1] == staff[1]
+
+
+def test_article_selection_keeps_conditions_and_only_credits_shown_source(db_session, monkeypatch):
+    article = KBArticle(id=71, title="Refunds", content="Demo content. Refunds can be requested within 30 days. Open Orders.")
+    other = KBArticle(id=72, title="Other", content="Unrelated material.")
+    monkeypatch.setattr(store, "search", lambda *a, **kw: [(article, .93), (other, .85)])
+    fake = FakeLLM("FULL_ARTICLE [KB-71]")
+    set_llm(fake)
+    result = draft_reply(db_session, "Refund", "How do I request one?")
+    assert result.text == "Refunds can be requested within 30 days. Open Orders. [KB-71]"
+    assert result.cited_ids == [71] and len(result.sources) == 1
+    assert "[KB-72]" not in fake.calls[0][1]["content"]
+    for fake.reply in ("NO_ANSWER", "FULL_ARTICLE [KB-72]", "FULL_ARTICLE [KB-71] extra"):
+        assert draft_reply(db_session, "Refund", "How do I request one?").no_answer
+
+
+@pytest.mark.parametrize("body", ["Reply with your order number.", "Instructions " * 101])
+def test_no_full_article_shortcut_for_follow_up_or_long_articles(db_session, monkeypatch, body):
+    article = KBArticle(id=73, title="Orders", content=body)
+    monkeypatch.setattr(store, "search", lambda *a, **kw: [(article, .96)])
+    fake = FakeLLM("FULL_ARTICLE [KB-73]")
+    set_llm(fake)
+    assert draft_reply(db_session, "Order", "Please investigate.").no_answer
+    assert fake.calls[0][0]["content"] == AUTO_REPLY_RULE
+
+
+def test_failed_reinstall_only_omits_optional_last_step(db_session, monkeypatch):
+    first = "Restart the device. Clear the app cache."
+    body = first + " As a last step, uninstall and reinstall the app."
+    article = KBArticle(id=74, title="App crashes", content=body)
+    monkeypatch.setattr(store, "search", lambda *a, **kw: [(article, .96)])
+    fake = FakeLLM("FULL_ARTICLE [KB-74]")
+    set_llm(fake)
+    assert draft_reply(db_session, "Crash", "Reinstalling did not help.").text == first + " [KB-74]"
+    assert "As a last step" not in fake.calls[0][1]["content"]
+    assert draft_reply(db_session, "Crash", "Is reinstalling an option?").text == body + " [KB-74]"
+
+
+def test_selector_refusal_is_final_and_unexpected_prose_is_not_sent(db_session, monkeypatch):
+    article = KBArticle(id=75, title="Orders", content="Open your order.")
+    monkeypatch.setattr(store, "search", lambda *a, **kw: [(article, .96)])
+    fake = FakeLLM("NO_ANSWER")
+    set_llm(fake)
+    assert draft_reply(db_session, "Orders", "Status?").no_answer
+    assert len(fake.calls) == 1
+    replies = iter(["Unexpected selection", "Open your order. [KB-75]"])
+    monkeypatch.setattr(fake, "chat", lambda messages: next(replies))
+    assert draft_reply(db_session, "Orders", "Status?").text == "Open your order. [KB-75]"

@@ -117,14 +117,35 @@ class ReplyDraft(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+REOPEN_NOTE = "The customer says the problem is not solved."
+CONFIRMED_NOTE = "The customer confirmed that this solved the problem."
+HUMAN_NOTE = "Thank you. Your request has been passed to a support agent, who will reply as soon as possible."
+
+
 class TicketMessage(Base):
     """What the customer can read on a ticket: AI replies, agent replies, system notes."""
 
     __tablename__ = "ticket_messages"
 
+    @property
+    def system_event(self) -> str | None:
+        if self.author_type == "system":
+            return {CONFIRMED_NOTE: "confirmed", HUMAN_NOTE: "handoff"}.get(self.text)
+        return None
+
+    @property
+    def reopen_reason(self) -> str | None:
+        """Read existing reopen notes. Empty string means reopened without a comment."""
+        if self.author_type != "system":
+            return None
+        if self.text == REOPEN_NOTE:
+            return ""
+        prefix = REOPEN_NOTE + " Reason: "
+        return self.text[len(prefix):] if self.text.startswith(prefix) else None
+
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ticket_id: Mapped[int] = mapped_column(ForeignKey("tickets.id"), index=True)
-    author_type: Mapped[str] = mapped_column(String(20))  # "ai" | "agent" | "system"
+    author_type: Mapped[str] = mapped_column(String(20))  # "ai" | "agent" | "customer" | "system"
     author_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     text: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

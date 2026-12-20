@@ -8,10 +8,12 @@
 
 Safety overrides come first and always escalate: no usable draft, a final priority in
 GATE_ALWAYS_ESCALATE (Critical), or any reply sentence the knowledge base does not support
-(grounding below GATE_MIN_GROUNDING). Otherwise score >= threshold -> auto-resolve, else escalate.
+(grounding below GATE_MIN_GROUNDING). Known incomplete and follow-up cases also go to staff.
+Otherwise score >= threshold -> auto-resolve, else escalate.
 Every decision keeps all inputs, weights and the reason, so it can be audited and the threshold tuned.
 """
 import os
+import re
 from dataclasses import dataclass, field
 
 from app.config import (
@@ -26,6 +28,35 @@ from app.config import (
 
 AUTO_RESOLVE = "auto_resolve"
 ESCALATE = "escalate"
+
+REFUND_PROMISE = re.compile(
+    r"\b(?:will|'ll|’ll|guarantee[ds]?)\b[^.!?\n]{0,90}\b(?:refund(?:ed)?|reimburse(?:d)?|money back)\b"
+    r"|\b(?:refund|reimbursement)\s+(?:will|is guaranteed|has been approved)\b", re.I,
+)
+
+
+def review_reason(reply: str, article: str) -> tuple[str, str] | None:
+    """Conservative checks for known omissions. Grounding alone checks only claims made."""
+    text = " ".join(reply.lower().split())
+    source = " ".join(article.lower().split())
+    if REFUND_PROMISE.search(text):
+        return "follow_up", "A person must check refund eligibility before confirming a refund."
+    if re.search(r"\b(?:reply (?:with|to us)|respond with|contact (?:our )?support|"
+                 r"(?:send|provide|share|submit) (?:us |me )?(?:with )?(?:your|the) "
+                 r"(?:order|card|last|account|email|receipt|screenshot|details|information)|"
+                 r"(?:i|we|our (?:billing|support) team) will (?:issue|verify|review|investigate|refund))\b", text):
+        return "follow_up", "The reply requires follow-up. A person should keep the ticket open."
+    if "verification code" in source and "new address" in source:
+        entry = re.search(r"\b(?:enter|type|input|add)\b.{0,35}\b(?:email|address)\b", text)
+        verify = re.search(r"\b(?:confirm|verify|verification)\b", text)
+        if not (entry and verify and re.search(r"\bcode\b", text)):
+            return "incomplete", "The reply may omit entering or verifying the new address."
+    if "authorization hold" in source and "both charges" in source:
+        return "follow_up", "A person should check the charge status before closing a billing dispute."
+    window = re.search(r"refunds can be requested within (\d+ days)", source)
+    if window and window[1] not in text:
+        return "incomplete", "The refund request deadline is missing from the reply."
+    return None
 
 
 def threshold() -> float:
@@ -64,6 +95,8 @@ def decide(
     has_draft: bool,
     draft_reason: str = "",
     possible_duplicate: bool = False,
+    reply: str = "",
+    primary_article: str = "",
 ) -> GateDecision:
     ref = RETRIEVAL_REFERENCE_HASHING if embedder_kind == "hashing" else RETRIEVAL_REFERENCE_EMBEDDING
     retrieval = clamp01((top_score or 0.0) / ref)
@@ -89,6 +122,10 @@ def decide(
     if clamp01(grounding) < GATE_MIN_GROUNDING:
         return GateDecision(ESCALATE, score, thr, "ungrounded",
                             f"Only {clamp01(grounding):.0%} of the reply is supported by the knowledge base.", signals)
+    review = review_reason(reply, primary_article)
+    if review:
+        override, reason = review
+        return GateDecision(ESCALATE, score, thr, override, reason, signals)
     if score >= thr:
         return GateDecision(AUTO_RESOLVE, score, thr, "", f"Score {score:.2f} reached the threshold {thr:.2f}.", signals)
     return GateDecision(ESCALATE, score, thr, "", f"Score {score:.2f} is below the threshold {thr:.2f}.", signals)

@@ -1,4 +1,4 @@
-import { h, icon, api, session, toast, openDialog, confirmDialog, field, emptyState, loadingBlock, banner, timeAgo, fullTime, pct, num, plural, debounce } from "../core.js";
+import { scorePercent, h, icon, api, session, toast, openDialog, confirmDialog, field, emptyState, loadingBlock, banner, timeAgo, fullTime, pct, num, plural, debounce } from "../core.js";
 
 const page = (root, title, lede, actions, ...kids) => { const el = h("div", { class: "page" }, h("div", { class: "page-head" }, h("div", {}, h("h1", title), lede ? h("p", { class: "lede" }, lede) : null), actions ? h("div", { class: "row wrap" }, actions) : null), ...kids); root.replaceChildren(el); return el; };
 const table = (head, rows) => h("div", { class: "tbl-wrap" }, h("table", { class: "tbl" }, h("thead", {}, h("tr", head.map((x) => h("th", x)))), h("tbody", rows)));
@@ -6,26 +6,53 @@ const table = (head, rows) => h("div", { class: "tbl-wrap" }, h("table", { class
 /* ---------------- Knowledge base ---------------- */
 export async function kbView({ root }) {
   const admin = session.me.role === "admin";
-  let articles = [], filter = "";
-  const host = h("div", { style: { marginTop: "16px" } }, loadingBlock(4)), found = h("div");
-  const q = h("input", { class: "input", type: "search", placeholder: "Filter articles, or type a customer question", "aria-label": "Filter articles or test a question" });
-  const test = h("button", { class: "btn outline", onclick: async () => {
-    if (q.value.trim().length < 2) { toast("Type a customer question first, for example: I was charged twice.", "err"); q.focus(); return; }
-    test.disabled = true; found.replaceChildren(loadingBlock(2));
+  let articles = [], filter = "", revision = 0;
+  const host = h("div", { style: { marginTop: "16px" } }, loadingBlock(4));
+  const found = h("div", { "aria-live": "polite" });
+  const q = h("input", { class: "input", type: "search", maxlength: 2000, placeholder: "Filter by title or category, or enter a question", "aria-label": "Filter articles or test a question" });
+  const test = h("button", { class: "btn outline", type: "submit" }, icon("search", 16), "Test a question");
+  const reset = h("button", { class: "btn quiet", type: "button", onclick: () => {
+    q.value = ""; filterArticles(); q.focus();
+  } }, "Show all articles");
+  reset.disabled = true;
+  function filterArticles() {
+    // Ignore outstanding searches even if the user retypes the same question.
+    revision++;
+    filter = q.value.trim();
+    reset.disabled = !q.value;
+    test.disabled = false;
+    found.replaceChildren();
+    host.hidden = false;
+    draw();
+  }
+  async function search(event) {
+    event.preventDefault();
+    const query = q.value.trim();
+    if (test.disabled) return;
+    if (query.length < 2) { toast("Enter at least two characters to test a question.", "err"); q.focus(); return; }
+    const request = ++revision;
+    test.disabled = true; host.hidden = true; found.replaceChildren(loadingBlock(2));
     try {
-      const hits = await api("/kb/search", { method: "POST", body: JSON.stringify({ query: q.value.trim(), top_k: 4 }) });
+      const hits = await api("/kb/search", { method: "POST", body: JSON.stringify({ query, top_k: 4 }) });
+      if (request !== revision) return;
       found.replaceChildren(h("section", { class: "section", style: { marginTop: "10px" } }, h("h2", "Best matches for this question"), h("p", { class: "sub" }, "This is what the assistant would look at. A higher score means a closer match."),
-        hits.length ? h("div", hits.map((x) => h("div", { style: { padding: "9px 0", borderBottom: "1px solid var(--rule-2)" } }, h("div", { class: "row between" }, h("b", x.title), h("span", { class: "tag" }, "match " + x.score)), h("div", { class: "muted small" }, x.snippet + "...")))) : h("p", { class: "muted" }, "No article matched.")));
-    } catch (e) { found.replaceChildren(banner("err", "alert", e.message)); } finally { test.disabled = false; }
-  } }, icon("search", 16), "Test a question");
+        hits.length ? h("div", hits.map((x) => h("div", { style: { padding: "9px 0", borderBottom: "1px solid var(--rule-2)" } },
+          h("div", { class: "row between" }, h("button", { class: "btn quiet", style: { padding: 0, textAlign: "left", whiteSpace: "normal" }, onclick: () => view(x) }, x.title), h("span", { class: "tag" }, "match " + scorePercent(x.score))),
+          h("div", { class: "muted small" }, x.snippet + (x.snippet.length === 160 ? "..." : ""))))) : h("p", { class: "muted" }, "No article matched. Try rephrasing the question.")));
+    } catch (e) {
+      if (request === revision) found.replaceChildren(banner("err", "alert", e.message));
+    } finally {
+      if (request === revision) test.disabled = false;
+    }
+  }
   const add = admin ? h("button", { class: "btn", onclick: () => articleDialog() }, icon("plus", 16), "Add article") : null;
   page(root, "Knowledge base", "The articles the assistant may answer from. If the answer is not here, a person takes over.", add,
-    h("div", { class: "row wrap" }, h("div", { class: "search grow", style: { minWidth: "240px" } }, icon("search", 16), q), test), found, host);
+    h("form", { class: "row wrap", onsubmit: search }, h("div", { class: "search grow", style: { minWidth: "240px" } }, icon("search", 16), q), test, reset), found, host);
 
   function draw() {
     const f = filter.toLowerCase(), list = articles.filter((a) => !f || a.title.toLowerCase().includes(f) || (a.category || "").toLowerCase().includes(f));
     if (!articles.length) { host.replaceChildren(emptyState("No articles yet", admin ? "Add the first article. The assistant can only answer from articles it can find here." : "Ask an administrator to add articles.", admin ? h("button", { class: "btn", onclick: () => articleDialog() }, "Add article") : null)); return; }
-    if (!list.length) { host.replaceChildren(emptyState("No article matches", "Try another word, or use Test a question to search by meaning.")); return; }
+    if (!list.length) { host.replaceChildren(emptyState("No matching title or category", "Choose Test a question to search by meaning.")); return; }
     host.replaceChildren(table(["Title", "Category", "Added", ""], list.map((a) => h("tr", {},
       h("td", {}, h("button", { class: "btn quiet", style: { padding: 0, fontWeight: 600, textAlign: "left", whiteSpace: "normal" }, onclick: () => view(a) }, a.title)), h("td", a.category || "None"), h("td", { class: "nowrap muted" }, timeAgo(a.created_at)),
       h("td", { class: "nowrap", style: { textAlign: "right" } }, h("button", { class: "btn quiet sm", onclick: () => view(a) }, "Read"), admin ? h("button", { class: "btn quiet sm", style: { color: "var(--bad)" }, onclick: () => remove(a) }, "Delete") : null)))));
@@ -43,10 +70,12 @@ export async function kbView({ root }) {
     const title = h("input", { class: "input", maxlength: 300 }), cat = h("input", { class: "input", maxlength: 100, placeholder: "For example: Billing" }), content = h("textarea", { class: "textarea", maxlength: 4000, style: { minHeight: "160px" } });
     openDialog({ title: "Add article", wide: true, body: h("div", {}, field("Title", title, "Write it like the customer's question."), field("Category", cat, "Agents' skills are matched to this."), field("Content", content, "At least 20 characters. State the facts plainly: the assistant repeats what is written here.")),
       actions: [{ label: "Cancel", kind: "outline", run: ({ close }) => close() }, { label: "Add article", run: async ({ close }) => {
-        await api("/kb", { method: "POST", body: JSON.stringify({ title: title.value.trim(), category: cat.value.trim(), content: content.value.trim() }) }); close(); toast("Article added. The assistant can use it now."); load(); } }] });
+        await api("/kb", { method: "POST", body: JSON.stringify({ title: title.value.trim(), category: cat.value.trim(), content: content.value.trim() }) });
+        close(); toast("Article added. The assistant can use it now.");
+        q.value = ""; filterArticles(); load(); } }] });
   }
   async function load() { try { articles = await api("/kb?limit=200"); draw(); } catch (e) { host.replaceChildren(banner("err", "alert", e.message)); } }
-  q.addEventListener("input", debounce(() => { filter = q.value.trim(); draw(); }, 120));
+  q.addEventListener("input", filterArticles);
   await load(); return { refresh: load };
 }
 
@@ -59,10 +88,11 @@ export async function satisfactionView({ root }) {
       const out = h("div");
       if (!c.responses) out.appendChild(banner("", "info", h("b", "No ratings yet."), h("div", { class: "small" }, "Customers can rate an answer once their ticket is resolved. Ratings will appear here.")));
       out.appendChild(h("div", { class: "figures", style: { marginTop: "14px" } }, fig("average rating (1 to 5)", num(c.average)), fig("ratings received", c.responses), fig("share of answers rated", pct(c.response_rate)),
-        fig("average for AI answers", c.ai_average === null ? "none yet" : c.ai_average + " (" + c.ai_responses + ")"), fig("average for agent replies", c.human_average === null ? "none yet" : c.human_average + " (" + c.human_responses + ")")));
+        fig("AI answers · " + plural(c.ai_responses, "rating"), c.ai_average === null ? "none yet" : c.ai_average + " / 5"),
+        fig("Agent and admin replies · " + plural(c.human_responses, "rating"), c.human_average === null ? "none yet" : c.human_average + " / 5")));
       const max = Math.max(1, ...[1, 2, 3, 4, 5].map((n) => c.distribution[n]));
       out.appendChild(h("section", { class: "section" }, h("h2", "How the ratings are spread"), h("div", { class: "chart" }, [5, 4, 3, 2, 1].map((n) =>
-        h("div", { class: "brow", title: n + " out of 5: " + c.distribution[n] }, h("span", n + " out of 5"), h("div", { class: "bar" }, h("div", { class: "fill", style: { width: Math.max(1, (c.distribution[n] / max) * 80) + "%", background: "var(--s1)" } }), h("span", { class: "val" }, String(c.distribution[n]))))))));
+        h("div", { class: "brow", title: n + " out of 5: " + c.distribution[n] }, h("span", n + " out of 5"), h("div", { class: "bar" }, h("div", { class: "fill", style: { width: (c.distribution[n] / max) * 80 + "%", background: "var(--s1)" } }), h("span", { class: "val" }, String(c.distribution[n]))))))));
       if (c.per_agent.length) out.appendChild(h("section", { class: "section" }, h("h2", "By agent"), table(["Agent", "Average", "Ratings"], c.per_agent.map((a) => h("tr", {}, h("td", a.name), h("td", a.average === null ? "none yet" : String(a.average)), h("td", String(a.responses)))))));
       host.replaceChildren(out);
     } catch (e) { host.replaceChildren(banner("err", "alert", e.message)); }
@@ -132,23 +162,72 @@ export async function repliesView({ root }) {
 }
 
 /* ---------------- Activity log ---------------- */
-const ACTIONS = { login_ok: "Signed in", login_failed: "Failed sign-in", user_registered: "Account created", user_created_by_admin: "Team member added", ticket_created: "Ticket created", ticket_triaged: "Ticket rated", triage_failed: "Rating failed",
+const ACTIONS = { login_ok: "Signed in", login_failed: "Failed sign-in", user_registered: "Account created", user_created_by_admin: "Team member added", ticket_created: "Ticket created", ticket_triaged: "Ticket classified", triage_failed: "Classification failed",
   duplicate_detected: "Duplicate spotted", duplicate_check_failed: "Duplicate check failed", gate_decision: "Assistant decided", gate_rerun: "Ticket re-run", draft_created: "Draft written", draft_failed: "Draft failed", ticket_assigned: "Ticket assigned", tickets_released: "Tickets released",
-  agent_replied: "Agent replied", ticket_reopened: "Customer reopened", csat_submitted: "Rating received", sla_started: "Deadline started", sla_breached: "Deadline missed", routing_failed: "Routing failed", agent_profile_updated: "Agent settings changed",
+  customer_replied: "Customer replied", ticket_confirmed: "Customer confirmed solution", agent_replied: "Agent replied", ticket_reopened: "Customer reopened", csat_submitted: "Rating received", sla_started: "Deadline started", sla_breached: "Deadline missed", routing_failed: "Routing failed", agent_profile_updated: "Agent settings changed",
   canned_created: "Saved reply added", canned_updated: "Saved reply changed", kb_article_created: "Article added", kb_article_deleted: "Article deleted", tickets_exported: "Tickets exported", password_changed_cli: "Password changed" };
+// Older entries use key=value pairs. Keep raw details available for every summary.
+export function auditSummary({ action, detail }, who) {
+  if (!detail) return "—";
+  let d;
+  try { d = JSON.parse(detail); }
+  catch {
+    if (!/^[a-z_]+=/.test(detail)) return detail;
+    d = Object.fromEntries(Array.from(detail.matchAll(/(\w+)=([^\s]+)/g), m => [m[1], m[2]]));
+  }
+  if (!d || typeof d !== "object") return detail;
+  const ticket = d.ticket_id ? "Ticket #" + d.ticket_id : "";
+  const join = (...parts) => parts.filter(Boolean).join(" · ") || detail;
+  switch (action) {
+    case "csat_submitted": return d.rating ? ticket + " received a rating of " + d.rating + "/5." : detail;
+    case "customer_replied": return ticket;
+    case "ticket_confirmed": return ticket;
+    case "ticket_reopened": return join(ticket, d.reason || "No reason provided");
+    case "ticket_assigned": return join(ticket, d.agent_id && who(d.agent_id), d.reason);
+    case "agent_replied": return join(ticket, d.resolved ? "Resolved" : "Still open", d.sla && String(d.sla).replaceAll("_", " "));
+    case "ticket_triaged": return join(ticket, d.final_priority, d.sentiment);
+    case "duplicate_detected": return join(ticket, d.duplicate_of_id && "Possible match with #" + d.duplicate_of_id);
+    case "sla_started": return join(ticket, d.priority, d.due_at && "First reply due " + fullTime(d.due_at));
+    case "sla_breached": return join(ticket, d.priority);
+    case "draft_created": return join(ticket, d.no_answer ? "No usable draft" : "Draft #" + d.draft_id);
+    case "gate_decision": return join(ticket, d.decision === "auto_resolve" ? "Answered by AI" : "Passed to staff", d.reason);
+    case "agent_profile_updated": return join(who(d.agent_id), d.active ? "Taking tickets" : "Paused", "Capacity " + d.max_open);
+    case "tickets_released": return join(who(d.agent_id), Array.isArray(d.tickets) && plural(d.tickets.length, "ticket"), d.why);
+    case "canned_created":
+    case "canned_updated": return join(d.title, d.active === false && "Disabled");
+    case "kb_article_created":
+    case "kb_article_deleted": return d.article_id ? "Article #" + d.article_id : detail;
+    case "tickets_exported": return d.days == null ? detail : Number(d.days) === 0 ? "All time" : "Last " + d.days + " days";
+    case "user_created_by_admin": return join(who(d.user_id), d.role);
+    case "login_ok": return d.role || detail;
+    case "login_failed":
+    case "user_registered": return d.email || detail;
+    default: return ticket || detail;
+  }
+}
+
 export async function activityView({ root }) {
   let rows = [], users = {}, filter = "";
   const host = h("div", {}, loadingBlock(5)), q = h("input", { class: "input", type: "search", placeholder: "Filter by action, person or detail", "aria-label": "Filter activity" });
   page(root, "Activity", "A record of sign-ins, decisions and changes. It cannot be edited.", h("button", { class: "btn outline", onclick: () => load() }, icon("refresh", 16), "Refresh"), h("div", { class: "search", style: { maxWidth: "420px", marginBottom: "14px" } }, icon("search", 16), q), host);
   const who = (id) => (id === null || id === undefined ? "The system" : users[id] || "User " + id);
   function draw() {
-    const f = filter.toLowerCase(), list = rows.filter((r) => !f || (ACTIONS[r.action] || r.action).toLowerCase().includes(f) || who(r.actor_id).toLowerCase().includes(f) || r.detail.toLowerCase().includes(f));
+    const f = filter.toLowerCase(), list = rows.filter(r => !f || [ACTIONS[r.action], r.action, who(r.actor_id), r.summary, r.detail].join(" ").toLowerCase().includes(f));
     if (!list.length) { host.replaceChildren(emptyState("Nothing to show", rows.length ? "No entry matches that filter." : "Activity will appear here as people use the system.")); return; }
-    host.replaceChildren(table(["When", "Who", "What happened", "Details"], list.slice(0, 200).map((r) => h("tr", {}, h("td", { class: "nowrap muted", title: fullTime(r.created_at) }, timeAgo(r.created_at)), h("td", who(r.actor_id)), h("td", { class: "nowrap" }, ACTIONS[r.action] || r.action), h("td", {}, h("div", { class: "mono-detail" }, r.detail.length > 140 ? r.detail.slice(0, 140) + "..." : r.detail))))),
+    host.replaceChildren(table(["When", "Who", "What happened", "Details"], list.slice(0, 200).map(r =>
+      h("tr", {}, h("td", { class: "nowrap muted", title: fullTime(r.created_at) }, timeAgo(r.created_at)),
+        h("td", who(r.actor_id)), h("td", { class: "nowrap" }, ACTIONS[r.action] || r.action),
+        h("td", {}, h("div", { class: "mono-detail" }, r.summary,
+          r.detail && r.summary !== r.detail ? h("details", {}, h("summary", "Original details"), h("code", r.detail)) : null))))),
       h("p", { class: "muted small", style: { marginTop: "10px" } }, "Showing the latest " + Math.min(200, list.length) + " of " + plural(list.length, "entry", "entries") + "."));
   }
   async function load() {
-    try { const [log, us] = await Promise.all([api("/admin/audit-log?limit=500"), api("/admin/users")]); rows = log; users = Object.fromEntries(us.map((u) => [u.id, u.name])); draw(); }
+    try {
+      const [log, us] = await Promise.all([api("/admin/audit-log?limit=500"), api("/admin/users")]);
+      users = Object.fromEntries(us.map(u => [u.id, u.name]));
+      rows = log.map(r => ({ ...r, summary: auditSummary(r, who) }));
+      draw();
+    }
     catch (e) { host.replaceChildren(banner("err", "alert", e.message)); }
   }
   q.addEventListener("input", debounce(() => { filter = q.value.trim(); draw(); }, 120));

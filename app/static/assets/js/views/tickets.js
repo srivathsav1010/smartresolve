@@ -1,7 +1,18 @@
-import { h, icon, api, session, toast, openDialog, confirmDialog, field, emptyState, loadingBlock, banner, timeAgo, fullTime, statusTag, statusLabel, priorityChip, slaText, minsText, initials, plural, debounce, PRIORITY_RANK } from "../core.js";
+import { scorePercent, h, icon, api, session, toast, openDialog, confirmDialog, field, emptyState, loadingBlock, banner, timeAgo, fullTime, statusTag, statusLabel, priorityChip, slaText, minsText, initials, plural, debounce, PRIORITY_RANK } from "../core.js";
+
+// Only number consecutive instructions. Keep qualifications and policy text separate.
+export function formatSteps(text) {
+  if (/\n|^\s*\d+[.)]/.test(text)) return text;
+  const sentences = text.split(/(?<=[.!?])\s+(?=[A-Z])/);
+  let count = 0;
+  while (/^(Go to|Open|Select|Click|Choose|Enter|Confirm|Tap|Sign in|Sign out|Type|Change|Visit|Follow|Check|Then)\b/i.test(sentences[count] || "")) count++;
+  if (count < 2) return text;
+  const steps = sentences.slice(0, count).map((s, i) => (i + 1) + ". " + s).join("\n");
+  return count === sentences.length ? steps : steps + "\n\n" + sentences.slice(count).join(" ");
+}
 
 const REASON = {
-  no_draft: "No knowledge-base article matched, so the assistant had nothing reliable to say.",
+  no_draft: "The assistant could not produce a complete automatic answer from the knowledge base.",
   ungrounded: "The assistant's reply was not fully backed by the article, so it was not sent.",
   priority: "Critical tickets always go to a person.",
   ai_unavailable: "The AI model could not be reached at the time.",
@@ -15,7 +26,7 @@ const CITE = /\s*[\[(]\s*KB[-\s]?\d+(?:\s*[,;]\s*(?:KB[-\s]?)?\d+)*\s*[\])]/gi;
    ===================================================================== */
 export function ticketDetail({ container, id, onChanged, back }) {
   const me = session.me, staff = me.role !== "customer";
-  let ticket = null, alive = true, pollTimer = null, composer = null, composerKey = "";
+  let ticket = null, alive = true, pollTimer = null, composerKey = "", latestCustomerId = null, draftNote = null;
   const headEl = h("div", { class: "ticket-head" }), mainEl = h("div"), sideEl = h("aside", { class: "side", "aria-label": "Ticket details" });
   const threadEl = h("div", { class: "thread", "aria-live": "polite" }), actionEl = h("div"), composerHost = h("div");
   mainEl.append(threadEl, actionEl, composerHost);
@@ -51,29 +62,79 @@ export function ticketDetail({ container, id, onChanged, back }) {
         staff && t.sentiment ? h("span", { class: "small sent-" + t.sentiment }, "Mood: " + t.sentiment.toLowerCase()) : null));
     threadEl.replaceChildren(msgNode("customer", staff ? "Customer" : "You", t.created_at, t.description, h("span", { class: "avatar" }, staff ? "C" : initials(me.name))));
     for (const m of msgs) {
-      if (m.author_type === "ai") threadEl.appendChild(msgNode("ai", "Assistant", m.created_at, m.text, h("span", { class: "avatar ai" }, icon("sparkle", 15))));
+      if (!staff && (m.system_event === "handoff" || m.system_event === "confirmed")) continue;
+      if (m.author_type === "ai") threadEl.appendChild(msgNode("ai", "Assistant", m.created_at, formatSteps(m.text), h("span", { class: "avatar ai" }, icon("sparkle", 15))));
+      else if (m.author_type === "customer") threadEl.appendChild(msgNode("customer", staff ? "Customer" : "You", m.created_at, m.text, h("span", { class: "avatar" }, staff ? "C" : initials(me.name))));
       else if (m.author_type === "agent") threadEl.appendChild(msgNode("agent", "Support agent", m.created_at, m.text, h("span", { class: "avatar" }, icon("user", 15))));
-      else threadEl.appendChild(msgNode("system", "", m.created_at, m.text));
+      else if (staff && m.reopen_reason != null) {
+        threadEl.appendChild(banner("warn", "alert", h("b", "Customer reopened this ticket"),
+          h("div", { class: "msg-body" }, m.reopen_reason || "No reason provided.")));
+      } else threadEl.appendChild(msgNode("system", "", m.created_at, m.text));
     }
-    paintActions(); if (staff) { paintSide(); paintComposer(msgs); }
+    paintActions(msgs);
+    if (staff) { paintSide(); paintComposer(msgs); }
+    else paintCustomerReply(t);
     if (onChanged) onChanged(t);
   }
 
   // ---------- customer: waiting banners, rating, "not solved" ----------
-  function paintActions() {
+  function paintActions(msgs) {
     const t = ticket; actionEl.replaceChildren();
     if (t.status === "open" || t.status === "processing") actionEl.appendChild(h("div", { style: { marginTop: "18px" } }, banner("", "clock", h("b", "The assistant is reading your ticket."), h("div", { class: "small" }, "This page updates by itself. It usually takes under a minute."))));
     else if (t.status === "escalated") actionEl.appendChild(h("div", { style: { marginTop: "18px" } }, staff
       ? (t.assigned_agent_name ? null : banner("warn", "alert", h("b", "Nobody is assigned yet."), h("div", { class: "small" }, "It will be assigned automatically when an agent has room.")))
       : banner("", "users", h("b", "A support agent will reply here."), h("div", { class: "small" }, "We will notify you as soon as they do."))));
-    if (!staff && (t.status === "resolved_by_ai" || t.status === "resolved")) actionEl.appendChild(feedback(t));
+    if (!staff && (t.status === "resolved_by_ai" || t.status === "resolved")) actionEl.appendChild(feedback(t, msgs.at(-1)?.system_event === "confirmed"));
   }
-  function feedback(t) {
+  function paintCustomerReply(t) {
+    if (t.status !== "escalated") { composerHost.replaceChildren(); return; }
+    if (composerHost.firstChild) return; // Keep unsent text and focus across live refreshes.
+    const input = h("textarea", { class: "textarea text", id: "customer-reply", maxlength: 5000,
+      placeholder: "Add details or ask a follow-up question", "aria-describedby": "reply-hint" });
+    const notice = h("span", { role: "status", class: "small err-text" });
+    const send = h("button", { class: "btn", type: "submit" }, "Send reply");
+    async function submit(event) {
+      event.preventDefault();
+      if (send.disabled) return;
+      const text = input.value.trim();
+      if (text.length < 2) { notice.textContent = "Enter at least two characters."; input.focus(); return; }
+      notice.textContent = "";
+      input.readOnly = send.disabled = true;
+      try {
+        await api("/tickets/" + t.id + "/messages", { method: "POST", body: JSON.stringify({ text }) });
+        input.value = "";
+        toast("Your reply was sent.");
+        await load(false);
+      } catch (e) { notice.textContent = e.message; }
+      finally { input.readOnly = send.disabled = false; }
+    }
+    composerHost.appendChild(h("form", { class: "composer", onsubmit: submit },
+      h("label", { for: "customer-reply" }, h("b", "Reply to support")),
+      h("p", { id: "reply-hint", class: "small muted" }, "Leave out passwords, verification codes and full card numbers."),
+      input, h("div", { class: "bar" }, notice, send)));
+  }
+  function feedback(t, confirmed) {
     const box = h("section", { style: { marginTop: "26px" }, "aria-label": "Your feedback" });
-    box.appendChild(h("h2", { style: { fontSize: "17px", marginBottom: "4px" } }, "Did this solve your problem?"));
+    const title = h("h2", { style: { fontSize: "17px", marginBottom: "4px" }, "aria-live": "polite" }, "Did this solve your problem?");
+    box.appendChild(title);
     const rateHost = h("div", { style: { marginTop: "10px" } }, loadingBlock(1));
-    const solved = h("button", { class: "btn outline", onclick: () => reopenDialog(t) }, icon("users", 16), "No, send it to a person");
-    box.append(h("div", { class: "row wrap", style: { margin: "8px 0 18px" } }, solved), rateHost);
+    const solved = h("button", { class: "btn outline", onclick: () => reopenDialog(t) }, icon("users", 16),
+      t.status === "resolved_by_ai" ? "No, send it to a person" : "No, reopen this ticket");
+    const yes = h("button", { class: "btn", onclick: async () => {
+      yes.disabled = solved.disabled = true;
+      try {
+        await api("/tickets/" + t.id + "/confirm", { method: "POST" });
+        showConfirmed();
+      } catch (e) { toast(e.message, "err"); }
+      finally { yes.disabled = solved.disabled = false; }
+    } }, "Yes, this solved my problem");
+    function showConfirmed() {
+      title.textContent = "Thanks for confirming this is solved.";
+      yes.hidden = true;
+      solved.textContent = "Reopen ticket";
+    }
+    if (confirmed) showConfirmed();
+    box.append(h("div", { class: "row wrap", style: { margin: "8px 0 18px" } }, yes, solved), rateHost);
     (async () => {
       let rating = 0, comment = "";
       try { const old = await api("/tickets/" + t.id + "/csat"); rating = old.rating; comment = old.comment; } catch (e) { /* 404 = not rated yet */ }
@@ -98,9 +159,10 @@ export function ticketDetail({ container, id, onChanged, back }) {
   }
   function reopenDialog(t) {
     const reason = h("textarea", { class: "textarea", maxlength: 500, placeholder: "What was missing or wrong? (optional)" });
-    openDialog({ title: "Send this to a person", body: h("div", {}, h("p", { class: "muted", style: { marginBottom: "12px" } }, "A support agent will read the whole conversation and reply here."), field("Tell us what went wrong", reason)),
+    const ai = t.status === "resolved_by_ai";
+    openDialog({ title: ai ? "Send this to a person" : "Reopen this ticket", body: h("div", {}, h("p", { class: "muted", style: { marginBottom: "12px" } }, "A support agent will read the conversation and reply here. Reopening removes any rating you gave this answer."), field("Tell us what went wrong", reason)),
       actions: [{ label: "Cancel", kind: "outline", run: ({ close }) => close() },
-        { label: "Send to a person", run: async ({ close }) => { await api("/tickets/" + t.id + "/reopen", { method: "POST", body: JSON.stringify({ reason: reason.value.trim() }) }); close(); toast("Sent to a support agent. We will notify you when they reply."); load(false); } }] });
+        { label: ai ? "Send to a person" : "Reopen ticket", run: async ({ close }) => { await api("/tickets/" + t.id + "/reopen", { method: "POST", body: JSON.stringify({ reason: reason.value.trim() }) }); close(); toast("Ticket reopened. We will notify you when a support agent replies."); load(false); } }] });
   }
 
   // ---------- staff: side panel ----------
@@ -121,13 +183,13 @@ export function ticketDetail({ container, id, onChanged, back }) {
         t.sla_due_at ? h("div", { class: "muted small" }, "Due " + fullTime(t.sla_due_at)) : null));
     }
     const dup = h("div", { class: "block" }, h("h2", "Similar tickets"));
-    if (t.possible_duplicate && t.duplicate_of_id) dup.appendChild(h("p", { class: "small", style: { marginBottom: "6px" } }, icon("alert", 14), " Likely the same issue as ", h("a", { href: "#/queue/" + t.duplicate_of_id }, "#" + t.duplicate_of_id), " (match " + t.duplicate_score + ")."));
+    if (t.possible_duplicate && t.duplicate_of_id) dup.appendChild(h("p", { class: "small", style: { marginBottom: "6px" } }, icon("alert", 14), " Likely the same issue as ", h("a", { href: "#/queue/" + t.duplicate_of_id }, "#" + t.duplicate_of_id), " (match " + scorePercent(t.duplicate_score) + ")."));
     const sim = h("div", { class: "small muted" }, "Looking...");
     dup.appendChild(sim); sideEl.appendChild(dup);
     api("/tickets/" + t.id + "/similar").then((list) => {
       if (!alive) return; sim.replaceChildren();
       if (!list.length) { sim.textContent = "No similar tickets found."; return; }
-      for (const x of list.slice(0, 4)) sim.appendChild(h("div", { style: { padding: "3px 0" } }, h("a", { href: "#/queue/" + x.ticket_id }, "#" + x.ticket_id), " " + x.subject.slice(0, 40) + (x.subject.length > 40 ? "..." : ""), h("span", { class: "muted" }, "  " + x.score)));
+      for (const x of list.slice(0, 4)) sim.appendChild(h("div", { style: { padding: "3px 0" } }, h("a", { href: "#/queue/" + x.ticket_id }, "#" + x.ticket_id), " " + x.subject.slice(0, 40) + (x.subject.length > 40 ? "..." : ""), h("span", { class: "muted" }, "  " + scorePercent(x.score))));
     }).catch(() => { sim.textContent = ""; });
     sideEl.appendChild(decisionFold(t));
   }
@@ -143,13 +205,13 @@ export function ticketDetail({ container, id, onChanged, back }) {
         const pctW = Math.min(100, Math.round(g.score * 100)), thr = Math.min(100, Math.round(g.threshold * 100));
         body.replaceChildren(
           h("div", { class: "row", style: { marginBottom: "6px" } }, h("span", { class: "tag " + (g.decision === "auto_resolve" ? "ai" : "warn") }, g.decision === "auto_resolve" ? "Answered automatically" : "Passed to a person")),
-          h("div", { class: "small" }, "Confidence " + g.score + " (needs " + g.threshold + ")"),
-          h("div", { class: "meter", role: "img", "aria-label": "Confidence " + g.score + " against a threshold of " + g.threshold }, h("i", { style: { width: pctW + "%" } }), h("u", { style: { left: thr + "%" } })),
-          g.override ? h("p", { class: "small", style: { marginTop: "8px" } }, REASON[g.override] || g.reason) : h("p", { class: "small muted", style: { marginTop: "8px" } }, g.reason),
+          h("div", { class: "small" }, "Confidence " + scorePercent(g.score) + " (needs " + scorePercent(g.threshold) + ")"),
+          h("div", { class: "meter", role: "img", "aria-label": "Confidence " + scorePercent(g.score) + " against a threshold of " + scorePercent(g.threshold) }, h("i", { style: { width: pctW + "%" } }), h("u", { style: { left: thr + "%" } })),
+          g.override ? h("p", { class: "small", style: { marginTop: "8px" } }, REASON[g.override] || g.reason) : h("p", { class: "small muted", style: { marginTop: "8px" } }, g.decision === "auto_resolve" ? "Confidence reached the threshold." : "Confidence was below the threshold."),
           h("dl", { class: "facts", style: { marginTop: "10px", fontSize: "13px" } },
-            h("dt", "Article match"), h("dd", sg.top_similarity === null || sg.top_similarity === undefined ? "none" : String(sg.top_similarity)),
+            h("dt", "Article match"), h("dd", scorePercent(sg.top_similarity)),
             h("dt", "Reply backed by article"), h("dd", Math.round((sg.grounding || 0) * 100) + "%"),
-            h("dt", "Mood penalty"), h("dd", String(sg.sentiment_penalty || 0))),
+            h("dt", "Mood penalty"), h("dd", scorePercent(sg.sentiment_penalty || 0))),
           ...(sg.sentence_support || []).map((x) => h("div", { class: "support-line" + (x.supported ? "" : " no") }, icon(x.supported ? "check" : "x", 14), h("span", (x.supported ? "Backed: " : "Not backed: ") + x.sentence))));
       } catch (e) { body.replaceChildren(h("p", { class: "small muted" }, e.status === 404 ? "No decision was recorded for this ticket (an agent or admin may have handled it directly)." : e.message)); }
     });
@@ -177,40 +239,63 @@ export function ticketDetail({ container, id, onChanged, back }) {
   // ---------- staff: reply box ----------
   function paintComposer(msgs) {
     const t = ticket, mine = t.assigned_agent_id === me.id, can = t.status === "escalated" && (me.role === "admin" || mine);
-    // An AI reply already visible in an escalated conversation was rejected by the customer.
-    const rejected = msgs.some(m => m.author_type === "ai");
-    const key = [t.id, can, rejected].join(":");
-    if (key === composerKey) return;  // never rebuild while someone is typing
+    const reopened = msgs.findLast(m => m.reopen_reason != null);
+    const key = [t.id, can, reopened?.id].join(":");
+    const customerId = msgs.findLast(m => m.author_type === "customer")?.id;
+    const changed = customerId !== latestCustomerId;
+    latestCustomerId = customerId;
+    if (key === composerKey) {
+      if (changed && draftNote) draftNote.textContent = "New customer reply. Review it before sending.";
+      return;
+    }
+    draftNote = null;
     composerKey = key; composerHost.replaceChildren();
     if (t.status === "escalated" && !can) composerHost.appendChild(h("div", { style: { marginTop: "22px" } }, banner("", "lock", h("b", (t.assigned_agent_name || "Another agent") + " owns this ticket."), h("div", { class: "small" }, "Only the assigned agent or an administrator can reply."))));
     if (!can) return;
     const ta = h("textarea", { class: "textarea text", id: "reply-text", maxlength: 5000, placeholder: "Write your reply to the customer", "aria-label": "Your reply" });
     const note = h("span", { class: "small muted", role: "status" });
+    draftNote = note;
+    function resizeReply() {
+      ta.style.height = "auto";
+      ta.style.height = ta.scrollHeight + "px";
+    }
+    ta.addEventListener("input", resizeReply);
     const send = (resolve) => async (ev) => {
       const text = ta.value.trim(); if (text.length < 2) { note.className = "small err-text"; note.textContent = "Write a reply first."; ta.focus(); return; }
       const btn = ev.currentTarget; btn.disabled = true;
       try { await api("/tickets/" + t.id + "/reply", { method: "POST", body: JSON.stringify({ text, resolve }) });
-            ta.value = ""; note.textContent = ""; toast(resolve ? "Reply sent and ticket #" + t.id + " resolved." : "Reply sent on ticket #" + t.id + "."); await load(false); }
+            ta.value = ""; resizeReply(); note.textContent = ""; toast(resolve ? "Reply sent and ticket #" + t.id + " resolved." : "Reply sent on ticket #" + t.id + "."); await load(false); }
       catch (e) { note.className = "small err-text"; note.textContent = e.message; toast("Reply not sent: " + e.message, "err"); }
       finally { btn.disabled = false; }
     };
-    const useDraft = (d, from) => { if (d && !d.no_answer && d.text) { ta.value = d.text.replace(CITE, "").trim(); note.className = "small muted"; note.textContent = from + " Edit it before sending."; return true; } return false; };
+    const useDraft = (d, from) => { if (d && !d.no_answer && d.text) { ta.value = formatSteps((d.agent_text || d.text).replace(CITE, "").trim()); resizeReply(); note.className = "small muted"; note.textContent = from + " Edit it before sending."; return true; } return false; };
     const gen = h("button", { class: "btn outline sm", type: "button", onclick: async () => {
+      const before = ta.value, requestedFor = latestCustomerId;
+      if (before.trim() && !(await confirmDialog({ title: "Replace your reply?", message: "A new draft will replace the text in the reply box.", confirmLabel: "Draft replacement" }))) return;
       gen.disabled = true; note.className = "small muted"; note.replaceChildren(h("span", { class: "spinner" }), " Drafting. The local model can take up to a minute.");
-      try { const d = await api("/tickets/" + t.id + "/draft", { method: "POST" }); if (!useDraft(d, "New draft from the assistant.")) { note.textContent = "The assistant found no answer in the knowledge base."; } }
+      try {
+        const d = await api("/tickets/" + t.id + "/draft", { method: "POST" });
+        if (requestedFor !== latestCustomerId) { note.textContent = "New customer reply. Draft again to include it."; return; }
+        if (ta.value !== before) { note.textContent = "Your edits were kept."; return; }
+        if (!useDraft(d, "New draft from the assistant.")) note.textContent = d.reason || "The assistant found no answer in the knowledge base.";
+      }
       catch (e) { note.className = "small err-text"; note.textContent = e.message; } finally { gen.disabled = false; }
     } }, icon("sparkle", 15), "Draft with assistant");
     const sel = h("select", { class: "select", style: { width: "auto", minHeight: "32px", fontSize: "14px" }, "aria-label": "Insert a saved reply" }, h("option", { value: "" }, "Insert a saved reply"));
     const byId = {};
     api("/canned?ticket_id=" + t.id).then((list) => { for (const c of list) { byId[c.id] = c; sel.appendChild(h("option", { value: c.id }, c.category + ": " + c.title)); } if (!list.length) sel.firstChild.textContent = "No saved replies yet"; }).catch(() => {});
-    sel.addEventListener("change", () => { const c = byId[sel.value]; if (!c) return; ta.value = ta.value.trim() ? ta.value.replace(/\s+$/, "") + "\n\n" + c.body : c.body; note.className = "small muted"; note.textContent = "Saved reply inserted. Edit it before sending."; sel.value = ""; ta.focus(); });
+    sel.addEventListener("change", () => { const c = byId[sel.value]; if (!c) return; ta.value = ta.value.trim() ? ta.value.replace(/\s+$/, "") + "\n\n" + c.body : c.body; note.className = "small muted"; note.textContent = "Saved reply inserted. Edit it before sending."; sel.value = ""; resizeReply(); ta.focus(); });
     composerHost.appendChild(h("section", { class: "composer", "aria-label": "Reply to customer" }, ta, h("div", { class: "bar" }, sel, gen, h("span", { class: "grow" }), note,
       h("button", { class: "btn outline", onclick: send(false) }, icon("send", 15), "Send reply"), h("button", { class: "btn", onclick: send(true) }, icon("check", 15), "Send and resolve"))));
-    if (rejected) {
-      note.textContent = "The customer reopened this AI answer. Review their reason before replying.";
+    if (customerId) {
+      note.textContent = "Review the latest customer reply before drafting.";
       return;
     }
-    api("/tickets/" + t.id + "/drafts").then((list) => { if (alive && !ta.value && list.length) useDraft(list.find((x) => !x.no_answer && x.text), "The assistant's latest draft is filled in."); }).catch(() => {});
+    if (reopened) {
+      note.textContent = "Review the earlier reply before drafting a new one.";
+      return;
+    }
+    api("/tickets/" + t.id + "/drafts").then((list) => { if (alive && !latestCustomerId && !ta.value && list.length) useDraft(list.find((x) => !x.no_answer && x.text), "The assistant's latest draft is filled in."); }).catch(() => {});
   }
 
   load(true);
@@ -248,7 +333,11 @@ export async function deskView({ root, parts, go }) {
     const unassigned = waiting.filter((t) => !t.assigned_agent_id).length, risk = waiting.filter((t) => t.sla_state === "at_risk" || t.sla_state === "breached").length;
     summary.replaceChildren();
     if (!waiting.length) { summary.append("Nothing is waiting for a person. The assistant is handling new tickets."); return; }
-    summary.append(h("b", String(waiting.length)), " waiting for a person");
+    if (me.role === "agent") {
+      const owned = waiting.filter(t => t.assigned_agent_id === me.id).length;
+      summary.append(h("b", String(owned)), " assigned to you", h("br"));
+    }
+    summary.append(h("b", String(waiting.length)), " waiting across the team");
     if (risk) summary.append(", ", h("b", String(risk)), risk === 1 ? " near or past its deadline" : " near or past their deadline");
     if (unassigned) summary.append(", ", h("b", String(unassigned)), " not assigned yet");
     summary.append(".");

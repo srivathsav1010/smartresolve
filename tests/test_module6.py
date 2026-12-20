@@ -223,6 +223,58 @@ def test_agent_reply_stops_clock_and_resolve_frees_capacity(client, db_session, 
     assert [m["author_type"] for m in msgs] == ["agent", "agent"]
 
 
+def test_customer_followup_stays_in_thread(client, db_session, kb, admin_headers):
+    a = agent(db_session, "a@t.com")
+    t = escalated_ticket(db_session, "c@t.com")
+    assignment.on_escalated(db_session, t)
+    due = db_session.get(TicketWorkflow, t.id).due_at
+    customer = login(client, "c@t.com")
+    staff = login(client, "a@t.com")
+    other = register_customer(client, "other@test.com")
+    path = f"/tickets/{t.id}"
+    url = path + "/messages"
+    body = {"text": "  My order reference is DEMO-17.  "}
+    assert client.post(url, headers=other, json=body).status_code == 404
+    assert client.post(url, headers=staff, json=body).status_code == 403
+    assert client.post(url, headers=customer, json={"text": "   "}).status_code == 422
+    assert client.post(url, headers=customer, json={"text": "a" * 5001}).status_code == 422
+    first = client.post(url, headers=customer, json=body)
+    assert first.status_code == 201 and first.json()["text"] == body["text"].strip()
+    wf = db_session.get(TicketWorkflow, t.id)
+    assert wf.due_at == due and wf.responded_at is None and t.assigned_agent_id == a.id
+    notes = client.get("/notifications", headers=staff).json()
+    assert sum(n["kind"] == "customer_reply" and n["ticket_id"] == t.id for n in notes) == 1
+    assert "DEMO-17" not in str(notes)
+    assert client.post(path + "/reply", headers=staff, json={"text": "Can you confirm the date?"}).is_success
+    responded = wf.responded_at
+    assert responded is not None
+    assert client.post(url, headers=customer, json={"text": "December 20"}).status_code == 201
+    assert wf.responded_at == responded and wf.due_at == due
+    for headers in (customer, staff):
+        assert [m["author_type"] for m in client.get(url, headers=headers).json()] == ["customer", "agent", "customer"]
+    records = client.get("/admin/audit-log", headers=admin_headers).json()
+    assert sum(r["action"] == "customer_replied" for r in records) == 2
+    assert "DEMO-17" not in str(records)
+    assert client.post(path + "/reply", headers=staff, json={"text": "Done.", "resolve": True}).is_success
+    assert client.post(url, headers=customer, json=body).status_code == 409
+
+
+def test_unassigned_customer_reply_alerts_admin(client, db_session, admin_headers):
+    t = escalated_ticket(db_session, "cust@t.com")
+    result = client.post(f"/tickets/{t.id}/messages", headers=login(client, "cust@t.com"), json={"text": "More details"})
+    assert result.status_code == 201
+    assert any(n["kind"] == "customer_reply" and n["ticket_id"] == t.id
+               for n in client.get("/notifications", headers=admin_headers).json())
+
+
+def test_contextual_agent_copy():
+    from app.routers.drafts import agent_copy
+    billing = agent_copy("Refunds take 5 to 7 business days to appear.", "Negative", "Charged twice")
+    assert "second charge" in billing and "If approved, refunds take 5 to 7 business days" in billing
+    security = agent_copy("Check your settings.", "Negative", "My account was hacked")
+    assert "urgent" in security and "second charge" not in security
+
+
 def test_reply_permissions(client, db_session, kb):
     a1 = agent(db_session, "a1@t.com", ["Billing and Payments"])
     agent(db_session, "a2@t.com", ["Technical Support"])
