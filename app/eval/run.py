@@ -173,13 +173,14 @@ def eval_gate(rows, limit, kb_path):
             draft = draft_reply(db, r["subject"], r["description"])
         except LLMUnavailable as exc:
             return {"skipped": f"The model stopped answering after {n - 1} tickets: {exc}"}
-        g, details = 0.0, []
+        g, details, arts = 0.0, [], []
         if draft.text:
             arts = [a for a in (db.get(models.KBArticle, s["id"]) for s in draft.sources) if a is not None]
             g, details = groundedness(draft.text, arts, emb, ticket_text=f"{r['subject']} {r['description']}")
         d = gate.decide(top_score=draft.top_score, embedder_kind=emb.kind, priority_confidence=tri.priority_confidence,
                         final_priority=tri.final_priority, sentiment=tri.sentiment, sentiment_confidence=tri.sentiment_confidence,
-                        grounding=g, has_draft=bool(draft.text and not draft.no_answer), draft_reason=draft.reason)
+                        grounding=g, has_draft=bool(draft.text and not draft.no_answer), draft_reason=draft.reason,
+                        reply=draft.text, primary_article=arts[0].content if arts else "")
         out.append({"id": r["id"], "subject": r["subject"], "expect": r["gate_expect"], "decision": d.decision,
                     "override": d.override, "score": round(d.score, 3), "grounding": round(g, 3), "priority": tri.final_priority,
                     "reply": draft.text if d.decision == gate.AUTO_RESOLVE else "", "seconds": round(time.time() - t0, 1)})

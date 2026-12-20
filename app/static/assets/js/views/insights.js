@@ -3,7 +3,7 @@ import { h, icon, api, session, toast, minsText, pct, num, emptyState, banner, l
 const NS = "http://www.w3.org/2000/svg";
 function sv(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
 const STATUS_LABEL = { open: "Being processed", processing: "Being processed", resolved_by_ai: "Answered by the AI", escalated: "With an agent", resolved: "Resolved by an agent" };
-const REASON_LABEL = { no_draft: "No matching article", ungrounded: "Reply not fully backed by the article", priority: "Critical priority (always a person)",
+const REASON_LABEL = { no_draft: "No usable automatic reply", follow_up: "Follow-up needed", incomplete: "Missing information", ungrounded: "Reply not fully backed by the article", priority: "Critical priority (always a person)",
   ai_unavailable: "AI model not reachable", pipeline_error: "Processing error", "score below threshold": "Confidence below the threshold" };
 const SLA_LABEL = { met: ["Met on time", "var(--c-good)"], met_late: ["Met late", "var(--c-warn)"], at_risk: ["Near deadline", "var(--c-serious)"], breached: ["Past deadline", "var(--c-crit)"], running: ["On track", "var(--axis)"] };
 const openTables = new Set();
@@ -21,7 +21,7 @@ function barList(box, id, items, label, colorOf) {
   if (!items.length || items.every((i) => !i.count)) { box.appendChild(h("div", { class: "muted small" }, "No tickets in this period.")); return; }
   const max = Math.max(...items.map((i) => i.count));
   for (const i of items) {
-    const lab = label(i), f = h("div", { class: "fill", style: { width: Math.max(1, (i.count / max) * 80) + "%", background: colorOf(i) } });
+    const lab = label(i), f = h("div", { class: "fill", style: { width: (i.count ? Math.max(1, (i.count / max) * 80) : 0) + "%", background: colorOf(i) } });
     box.appendChild(h("div", { class: "brow", title: lab + ": " + i.count }, h("span", lab), h("div", { class: "bar" }, f, h("span", { class: "val" }, String(i.count)))));
   }
   tableView(box, id, ["Item", "Tickets"], items.map((i) => [label(i), i.count]));
@@ -87,10 +87,18 @@ export async function insightsView({ root }) {
       const out = h("div"), mine = d.agents.length === 1 && me.role === "agent" ? d.agents[0] : null;
       if (mine) out.appendChild(h("section", { class: "section", style: { borderTop: 0, marginTop: 0 } }, h("h2", "Your queue right now"),
         figures(fig("open tickets assigned to you", mine.open_now), fig("near deadline", mine.at_risk_now), fig("past deadline", mine.breached_now, mine.breached_now > 0), fig("resolved by you in this period", mine.resolved), fig("your average first reply", minsText(mine.avg_first_response_min)), fig("your satisfaction average", num(mine.csat_average)))));
-      out.appendChild(h("section", { class: "section", style: mine ? {} : { borderTop: 0, marginTop: 0 } }, h("h2", "Right now"), h("p", { class: "sub" }, "Not limited to the period you picked."),
+      out.appendChild(h("section", { class: "section", style: mine ? {} : { borderTop: 0, marginTop: 0 } }, h("h2", "Team queue right now"), h("p", { class: "sub" }, "Includes all open tickets regardless of the selected period."),
         figures(fig("waiting for a person", d.snapshot.waiting_for_a_person), fig("not assigned yet", d.snapshot.unassigned, d.snapshot.unassigned > 0), fig("near deadline", d.snapshot.at_risk_now), fig("past deadline", d.snapshot.breached_now, d.snapshot.breached_now > 0), fig("being processed by the AI", d.snapshot.being_processed))));
       out.appendChild(h("section", { class: "section" }, h("h2", "The whole team in this period"), h("p", { class: "sub" }, "Tickets created in the period you picked."),
-        figures(fig("tickets", d.totals.tickets), fig("handled by the AI alone", pct(d.gate.ai_resolution_rate)), fig("average first reply by agents", minsText(d.sla.avg_first_response_min)), fig("replied within the deadline", pct(d.sla.compliance_rate)), fig("average satisfaction (1 to 5)", num(d.csat.average)), fig("AI answers customers rejected", pct(d.gate.ai_answer_rejected_rate)))));
+        figures(fig("tickets", d.totals.tickets), fig("average first reply by agents", minsText(d.sla.avg_first_response_min)), fig("replied within the deadline", pct(d.sla.compliance_rate)), fig("average satisfaction (1 to 5)", num(d.csat.average)))));
+      const { tickets, answered_by_ai } = d.totals;
+      const { auto_resolved, reopened_after_ai_answer } = d.gate;
+      out.appendChild(h("section", { class: "section" }, h("h2", "AI resolutions"),
+        h("p", { class: "sub" }, "For tickets created in the selected period. Reopened tickets count toward the initial rate only."),
+        figures(
+          fig("initially answered by AI (" + auto_resolved + " of " + tickets + " tickets)", pct(tickets ? auto_resolved / tickets : null)),
+          fig("reopened by customers (" + reopened_after_ai_answer + " of " + auto_resolved + " AI answers)", pct(d.gate.ai_answer_rejected_rate)),
+          fig("still resolved by AI (" + answered_by_ai + " of " + tickets + " tickets)", pct(tickets ? answered_by_ai / tickets : null)))));
       const trend = chartBox("Tickets created and resolved per day", "Days follow your own time zone. Resolved means answered by the AI or closed by an agent.");
       out.appendChild(h("section", { class: "section" }, trend));
       requestAnimationFrame(() => lineChart(trend, trend.clientWidth, d.per_day));

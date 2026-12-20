@@ -202,7 +202,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 details.fold { border-top: 1px solid var(--rule); } details.fold > summary { cursor: pointer; padding: 12px 0; font-weight: 600; list-style: none; display: flex; align-items: center; gap: 8px; }
 details.fold > summary::-webkit-details-marker { display: none; } details.fold[open] > summary .ico { transform: rotate(90deg); }
 .composer { margin-top: 24px; border: 1px solid var(--rule); border-radius: var(--r-lg); background: var(--panel); padding: 14px; }
-.composer .textarea { border: 0; padding: 4px 2px; min-height: 120px; outline: none; box-shadow: none; }
+.composer .textarea { border: 0; padding: 4px 2px; min-height: 120px; max-height: 60vh; outline: none; box-shadow: none; }
 .composer .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-top: 1px solid var(--rule-2); padding-top: 12px; margin-top: 6px; }
 .composer:focus-within { border-color: var(--focus); }
 .rate { display: inline-flex; gap: 6px; }
@@ -278,7 +278,7 @@ dialog.dlg::backdrop { background: rgba(19, 16, 24, .5); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-2); margin: 2px 0 6px; }
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: baseline; }
 .brow { display: grid; grid-template-columns: minmax(100px, 40%) 1fr; align-items: center; gap: 10px; margin: 6px 0; font-size: 14px; }
-.brow .bar { display: flex; align-items: center; gap: 8px; min-width: 0; } .brow .fill { height: 14px; border-radius: 0 4px 4px 0; min-width: 2px; } .brow .val { font-size: 13px; }
+.brow .bar { display: flex; align-items: center; gap: 8px; min-width: 0; } .brow .fill { height: 14px; border-radius: 0 4px 4px 0; min-width: 0; } .brow .val { font-size: 13px; }
 .segbar { display: flex; gap: 2px; height: 30px; margin: 6px 0; } .segbar div { border-radius: 4px; color: #fff; font-size: 13px; font-weight: 600; display: flex; align-items: center; padding-left: 8px; min-width: 0; } .segbar div.dark-text { color: #0b0b0b; }
 .linewrap { position: relative; } .linewrap svg { width: 100%; height: auto; display: block; }
 .tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 6px 10px; font-size: 13px; box-shadow: var(--shadow-pop); z-index: 5; white-space: nowrap; }

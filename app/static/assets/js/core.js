@@ -107,6 +107,7 @@ export function timeAgo(s) {
 export function fullTime(s) { const d = parseTime(s); return d ? d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : ""; }
 export function minsText(x) { if (x === null || x === undefined) return "none yet"; const a = Math.abs(Math.round(x)); if (a >= 120) return (a / 60).toFixed(1) + " h"; return a + " min"; }
 export const pct = (x) => (x === null || x === undefined ? "none yet" : Math.round(x * 100) + "%");
+export const scorePercent = (x) => x == null ? "none" : Number((x * 100).toFixed(2)) + "%";
 export const num = (x) => (x === null || x === undefined ? "none yet" : String(x));
 export function initials(name) { return (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join(""); }
 export function plural(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }

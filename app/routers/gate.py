@@ -7,9 +7,10 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.deps import get_current_user, log_action, require_roles
 from app.models import (
-    ROLE_ADMIN, ROLE_AGENT, ROLE_CUSTOMER, AuditLog, CsatSurvey, GateDecision, Ticket, TicketMessage, User,
+    CONFIRMED_NOTE, REOPEN_NOTE, ROLE_ADMIN, ROLE_AGENT, ROLE_CUSTOMER, AuditLog, CsatSurvey, GateDecision,
+    Notification, Ticket, TicketMessage, User,
 )
-from app.schemas import GateOut, MessageOut, ReopenIn
+from app.schemas import CustomerReplyIn, GateOut, MessageOut, ReopenIn
 from app.services.pipeline import STATUS_AI, STATUS_ESCALATED, route_to_human
 
 router = APIRouter(tags=["confidence gate"])
@@ -30,6 +31,54 @@ def messages(ticket_id: int, user: User = Depends(get_current_user), db: Session
     return list(db.scalars(stmt))
 
 
+@router.post("/tickets/{ticket_id}/messages", response_model=MessageOut, status_code=201)
+def customer_reply(
+    ticket_id: int,
+    data: CustomerReplyIn,
+    user: User = Depends(require_roles(ROLE_CUSTOMER)),
+    db: Session = Depends(get_db),
+):
+    """Append to the existing conversation without restarting the first-response clock."""
+    ticket = _visible_ticket(db, user, ticket_id)
+    if ticket.status != STATUS_ESCALATED:
+        raise HTTPException(409, "You can reply while a ticket is with support. Reopen it if it was resolved.")
+    msg = TicketMessage(ticket_id=ticket_id, author_type="customer", author_id=user.id, text=data.text)
+    db.add(msg)
+    recipients = ([ticket.assigned_agent_id] if ticket.assigned_agent_id is not None
+                  else db.scalars(select(User.id).where(User.role == ROLE_ADMIN)))
+    for recipient in recipients:
+        db.add(Notification(user_id=recipient, kind="customer_reply", ticket_id=ticket_id,
+                            text=f"The customer replied to ticket #{ticket_id}."))
+    # Commit the message, notification and audit entry together. Keep reply text in the thread only.
+    db.flush()
+    log_action(db, user.id, "customer_replied", json.dumps({"ticket_id": ticket_id, "message_id": msg.id}))
+    db.refresh(msg)
+    return msg
+
+
+@router.post("/tickets/{ticket_id}/confirm", response_model=MessageOut)
+def confirm_solution(
+    ticket_id: int,
+    user: User = Depends(require_roles(ROLE_CUSTOMER)),
+    db: Session = Depends(get_db),
+):
+    """Acknowledge the current resolution without changing attribution or CSAT."""
+    ticket = _visible_ticket(db, user, ticket_id)
+    if ticket.status not in (STATUS_AI, "resolved"):
+        raise HTTPException(409, "Only answered or resolved tickets can be confirmed.")
+    latest = db.scalar(select(TicketMessage).where(
+        TicketMessage.ticket_id == ticket_id
+    ).order_by(TicketMessage.id.desc()).limit(1))
+    if latest and latest.system_event == "confirmed":
+        return latest
+    msg = TicketMessage(ticket_id=ticket_id, author_type="system", text=CONFIRMED_NOTE)
+    db.add(msg)
+    db.commit()
+    db.refresh(msg)
+    log_action(db, user.id, "ticket_confirmed", json.dumps({"ticket_id": ticket_id}))
+    return msg
+
+
 @router.post("/tickets/{ticket_id}/reopen", response_model=MessageOut)
 def reopen(
     ticket_id: int,
@@ -45,7 +94,7 @@ def reopen(
     old_rating = db.get(CsatSurvey, ticket.id)
     if old_rating is not None:  # the rating was for the answer the customer now says did not work
         db.delete(old_rating)
-    note = "The customer says the problem is not solved." + (f" Reason: {data.reason.strip()}" if data.reason.strip() else "")
+    note = REOPEN_NOTE + (f" Reason: {data.reason.strip()}" if data.reason.strip() else "")
     msg = TicketMessage(ticket_id=ticket.id, author_type="system", text=note)
     db.add(msg)
     db.commit()
