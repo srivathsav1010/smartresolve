@@ -1,4 +1,4 @@
-import { h, icon, api, session, toast, minsText, pct, num, emptyState, banner, loadingBlock } from "../core.js";
+import { h, icon, api, session, toast, minsText, pct, num, emptyState, banner, loadingBlock, rollFigures } from "../core.js";
 
 const NS = "http://www.w3.org/2000/svg";
 function sv(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
@@ -78,7 +78,7 @@ export async function insightsView({ root }) {
     } catch (e) { toast(e.message, "err"); }
   } }, icon("download", 16), "Export tickets") : null;
   const body = h("div", {}, loadingBlock(4));
-  root.replaceChildren(h("div", { class: "page" }, h("div", { class: "page-head" }, h("div", {}, h("h1", "Insights"), h("p", { class: "lede" }, "How the assistant and the team are doing.")), h("div", { class: "row wrap" }, period, exp)), body));
+  root.replaceChildren(h("div", { class: "page" }, h("div", { class: "page-head" }, h("div", {}, h("h1", icon("chart", 22), "Insights"), h("p", { class: "lede" }, "How the assistant and the team are doing.")), h("div", { class: "row wrap" }, period, exp)), body));
   let busy = false;
   async function load() {
     if (busy) return; busy = true;
@@ -120,6 +120,7 @@ export async function insightsView({ root }) {
           h("div", { class: "tbl-wrap" }, h("table", { class: "tbl" }, h("thead", {}, h("tr", ["Agent", "Open now", "Near deadline", "Past deadline", "Resolved", "Average first reply", "Satisfaction"].map((x) => h("th", x)))), h("tbody", rows.map((r) => h("tr", r.map((c) => h("td", String(c))))))))));
       }
       body.replaceChildren(out);
+      rollFigures(body);
     } catch (e) { body.replaceChildren(banner("err", "alert", e.message)); }
     finally { busy = false; }
   }

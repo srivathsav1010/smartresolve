@@ -1,0 +1,13 @@
+id,subject,description,priority,sentiment,dup_group,gate_expect
+P01,Surprise password change,A stranger reset my password overnight and now I cannot get in.,Critical,,,
+P02,Wrong patient details,My profile shows another user's records when I sign in.,Critical,,,
+P03,File access,Our confidential files are visible to anyone with the link.,Critical,,,
+P04,Files inaccessible,Our documents have been encrypted. A note asks for a ransom to get them back.,Critical,,,
+P05,No checkout,All customers are seeing a 504 at checkout this morning.,Critical,,,
+P06,Session switched,Each time I refresh the page I land in a different person's account with their saved cards.,Critical,,,
+P07,Security tips,How do we identify phishing emails?,Low,,,
+P08,Fraud prevention,Where can I find a guide on how to avoid fraud?,Low,,,
+P09,Storage policy,Does the app encrypt my files before uploading them?,Low,,,
+P10,Login advice,What is the recommended way to protect our accounts from phishing?,Low,,,
+P11,Account settings,I updated my own recovery phone yesterday. How do I check the new number?,Low,,,
+P12,Training material,Can I download a poster about preventing identity theft for our office?,Low,,,

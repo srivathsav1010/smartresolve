@@ -1,4 +1,4 @@
-import { h, icon, api, session, toast, field, timeAgo, statusTag, plural, minsText, emptyState, banner } from "../core.js";
+import { ticketFan, h, icon, api, session, toast, field, timeAgo, statusTag, plural, minsText, emptyState, banner } from "../core.js";
 
 export async function homeView({ root, go }) {
   const first = (session.me.name || "").split(/\s+/)[0];
@@ -9,7 +9,7 @@ export async function homeView({ root, go }) {
   const submit = h("button", { class: "btn lg", type: "submit" }, icon("send", 17), "Send to support");
   desc.addEventListener("input", () => { counter.textContent = desc.value.length + " / 5000"; });
   const summary = h("p", { class: "lede", style: { marginTop: "6px" } });
-  const recent = h("div", {}, h("div", { style: { padding: "14px 0" } }, h("span", { class: "spinner" }), " Loading your tickets"));
+  const recent = h("div", { class: "recent" }, h("div", { role: "status" }, "Loading tickets…", h("div", { class: "skel" })));
   const prompt = h("div");
 
   const form = h("form", { class: "ask", novalidate: true, onsubmit: async (e) => {
@@ -18,19 +18,19 @@ export async function homeView({ root, go }) {
     const bad = (m, el) => { err.textContent = m; err.hidden = false; el.focus(); };
     if (s.length < 3) return bad("Give your request a short title (at least 3 characters).", subject);
     if (d.length < 10) return bad("Describe the problem in a sentence or two (at least 10 characters).", desc);
-    submit.disabled = true; submit.replaceChildren(h("span", { class: "spinner" }), " Sending");
+    submit.disabled = true; submit.setAttribute("aria-busy", "true"); submit.textContent = "Sending…";
     try {
       const t = await api("/tickets", { method: "POST", body: JSON.stringify({ subject: s, description: d }) });
       toast("Ticket #" + t.id + " sent." + (t.possible_duplicate ? " It looks similar to one you sent earlier, so we will link them." : ""));
       go("tickets/" + t.id);
-    } catch (ex) { bad(ex.message, subject); submit.disabled = false; submit.replaceChildren(icon("send", 17), "Send to support"); }
+    } catch (ex) { bad(ex.message, subject); submit.disabled = false; submit.removeAttribute("aria-busy"); submit.replaceChildren(icon("send", 17), "Send to support"); }
   } },
-    field("What is this about?", subject), field("What happened?", desc), counter, err,
-    h("div", { class: "row between wrap", style: { marginTop: "10px" } }, h("span", { class: "muted small" }, "Most questions are answered within a minute."), submit));
+    h("h2", icon("pencil", 18), "New request"), field("What is this about?", subject), field("What happened?", desc), counter, err,
+    h("div", { class: "row between wrap", style: { marginTop: "10px" } }, h("span", { class: "muted small" }, "Leave out passwords, verification codes and full card numbers."), submit));
 
-  root.replaceChildren(h("div", { class: "page narrow" },
-    h("section", { class: "hero" }, h("h1", first ? "How can we help, " + first + "?" : "How can we help?"), h("p", { class: "lede" }, "Describe the problem and our assistant will answer straight away. If it is not sure, a person takes over."), summary, prompt, form),
-    h("section", { class: "section", style: { marginTop: "36px" } }, h("div", { class: "row between" }, h("h2", "Your recent tickets"), h("a", { href: "#/tickets" }, "See all")), recent)));
+  root.replaceChildren(h("div", { class: "page support-home" },
+    h("section", { class: "hero" }, h("h1", "How can we ", h("em", "help" + (first ? ", " + first : "") + "?")), h("p", { class: "lede" }, "Ask a question here. If the assistant needs help, a support agent will take over."), ticketFan()), form,
+    h("section", { class: "section" }, h("div", { class: "row between wrap" }, h("h2", "Recent tickets"), h("a", { href: "#/tickets" }, "See all tickets")), summary, prompt, recent)));
 
   async function load() {
     try {

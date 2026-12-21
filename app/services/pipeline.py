@@ -143,8 +143,8 @@ def _process(db, ticket_id: int) -> None:
     except LLMUnavailable as exc:
         d = gate.decide(
             top_score=None, embedder_kind=get_embedder().kind, priority_confidence=triage.priority_confidence,
-            final_priority=ticket.priority or triage.final_priority, sentiment=triage.sentiment,
-            sentiment_confidence=triage.sentiment_confidence, grounding=0.0, has_draft=False,
+            final_priority=ticket.priority or triage.final_priority, sentiment=triage.raw_sentiment,
+            sentiment_confidence=triage.raw_sentiment_confidence, grounding=0.0, has_draft=False,
             draft_reason=f"AI unavailable: {exc}", possible_duplicate=duplicate,
         )
         d.override = "ai_unavailable"
@@ -170,7 +170,7 @@ def _process(db, ticket_id: int) -> None:
     d = gate.decide(
         top_score=draft.top_score, embedder_kind=get_embedder().kind,
         priority_confidence=triage.priority_confidence, final_priority=ticket.priority or triage.final_priority,
-        sentiment=triage.sentiment, sentiment_confidence=triage.sentiment_confidence,
+        sentiment=triage.raw_sentiment, sentiment_confidence=triage.raw_sentiment_confidence,
         grounding=grounding_score, has_draft=bool(draft.text and not draft.no_answer),
         draft_reason=draft.reason, possible_duplicate=duplicate,
         reply=draft.text, primary_article=articles[0].content if articles else "",

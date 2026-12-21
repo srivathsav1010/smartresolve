@@ -1,6 +1,9 @@
 import { scorePercent, h, icon, api, session, toast, openDialog, confirmDialog, field, emptyState, loadingBlock, banner, timeAgo, fullTime, pct, num, plural, debounce } from "../core.js";
 
-const page = (root, title, lede, actions, ...kids) => { const el = h("div", { class: "page" }, h("div", { class: "page-head" }, h("div", {}, h("h1", title), lede ? h("p", { class: "lede" }, lede) : null), actions ? h("div", { class: "row wrap" }, actions) : null), ...kids); root.replaceChildren(el); return el; };
+import { rollFigures } from "../core.js";
+
+const pageIcon = { Team: "users", "Saved replies": "reply", Activity: "list", "Knowledge base": "book", Satisfaction: "heart", Notifications: "bell" };
+const page = (root, title, lede, actions, ...kids) => { const el = h("div", { class: "page" }, h("div", { class: "page-head" }, h("div", {}, h("h1", icon(pageIcon[title] || "inbox", 22), title), lede ? h("p", { class: "lede" }, lede) : null), actions ? h("div", { class: "row wrap" }, actions) : null), ...kids); root.replaceChildren(el); return el; };
 const table = (head, rows) => h("div", { class: "tbl-wrap" }, h("table", { class: "tbl" }, h("thead", {}, h("tr", head.map((x) => h("th", x)))), h("tbody", rows)));
 
 /* ---------------- Knowledge base ---------------- */
@@ -95,6 +98,7 @@ export async function satisfactionView({ root }) {
         h("div", { class: "brow", title: n + " out of 5: " + c.distribution[n] }, h("span", n + " out of 5"), h("div", { class: "bar" }, h("div", { class: "fill", style: { width: (c.distribution[n] / max) * 80 + "%", background: "var(--s1)" } }), h("span", { class: "val" }, String(c.distribution[n]))))))));
       if (c.per_agent.length) out.appendChild(h("section", { class: "section" }, h("h2", "By agent"), table(["Agent", "Average", "Ratings"], c.per_agent.map((a) => h("tr", {}, h("td", a.name), h("td", a.average === null ? "none yet" : String(a.average)), h("td", String(a.responses)))))));
       host.replaceChildren(out);
+      rollFigures(host);
     } catch (e) { host.replaceChildren(banner("err", "alert", e.message)); }
   }
   await load(); return { refresh: load };
@@ -103,18 +107,41 @@ export async function satisfactionView({ root }) {
 /* ---------------- Team ---------------- */
 export async function teamView({ root }) {
   const host = h("div", {}, loadingBlock(3));
-  page(root, "Team", "Who takes tickets, what they are good at, and how many they can hold at once.", h("button", { class: "btn", onclick: () => memberDialog() }, icon("plus", 16), "Add team member"), host);
+  let agents = [];
+  const search = h("input", { class: "input", type: "search", "aria-label": "Search agents", placeholder: "Name, email or skill" });
+  const status = h("select", { class: "select", "aria-label": "Agent availability" },
+    h("option", { value: "" }, "All agents"), h("option", { value: "available" }, "Available"),
+    h("option", { value: "full" }, "At capacity"), h("option", { value: "paused" }, "Paused"));
+  const count = h("span", { class: "small muted", role: "status" });
+  page(root, "Team", "Manage skills, availability and ticket capacity.", h("button", { class: "btn", onclick: () => memberDialog() }, icon("plus", 16), "Add team member"),
+    h("div", { class: "team-tools" }, h("div", { class: "search" }, icon("search"), search), status, count), host);
+  search.addEventListener("input", draw);
+  status.addEventListener("change", draw);
   async function load() {
     try {
-      const list = await api("/admin/agents");
-      if (!list.length) { host.replaceChildren(emptyState("No agents yet", "Add a team member so escalated tickets have someone to go to.", h("button", { class: "btn", onclick: () => memberDialog() }, "Add team member"))); return; }
+      agents = await api("/admin/agents");
+      draw();
+    } catch (e) { host.replaceChildren(banner("err", "alert", e.message)); }
+  }
+  function draw() {
+      const q = search.value.trim().toLowerCase();
+      const list = agents.filter(a => {
+        const state = !a.active ? "paused" : a.open_tickets >= a.max_open ? "full" : "available";
+        return (!status.value || status.value === state) && [a.name, a.email, ...(a.skills.length ? a.skills : ["Generalist"])].join(" ").toLowerCase().includes(q);
+      });
+      count.textContent = list.length + " of " + plural(agents.length, "agent");
+      if (!list.length) {
+        host.replaceChildren(agents.length ? emptyState("No matching agents", "Try a different skill or availability.",
+          h("button", { class: "btn outline", onclick: () => { search.value = ""; status.value = ""; draw(); search.focus(); } }, "Clear filters"))
+          : emptyState("No agents yet", "Add a team member to start assigning tickets."));
+        return;
+      }
       host.replaceChildren(table(["Agent", "Skills", "Open tickets", "Status", ""], list.map((a) => h("tr", {},
         h("td", {}, h("b", a.name), h("div", { class: "muted small" }, a.email)),
         h("td", a.skills.length ? a.skills.map((s) => h("span", { class: "skill" }, s)) : h("span", { class: "muted" }, "Generalist (any topic)")),
         h("td", {}, h("div", { class: "cap" }, h("div", { class: "meter" }, h("i", { style: { width: Math.min(100, (a.open_tickets / a.max_open) * 100) + "%", background: a.open_tickets >= a.max_open ? "var(--c-crit)" : "var(--brand)" } })), h("span", { class: "small nowrap" }, a.open_tickets + " of " + a.max_open))),
         h("td", {}, h("span", { class: "tag " + (a.active ? "good" : "") }, a.active ? "Takes new tickets" : "Paused")),
-        h("td", { style: { textAlign: "right" } }, h("button", { class: "btn quiet sm", onclick: () => editDialog(a) }, icon("pencil", 14), "Edit"))))));
-    } catch (e) { host.replaceChildren(banner("err", "alert", e.message)); }
+        h("td", { style: { textAlign: "right" } }, h("button", { class: "btn quiet sm", "aria-label": "Edit " + a.name, onclick: () => editDialog(a) }, icon("pencil", 14), "Edit"))))));
   }
   function editDialog(a) {
     const skills = h("input", { class: "input", value: a.skills.join(", "), placeholder: "Billing, Refunds, Login" }), max = h("input", { class: "input", type: "number", min: 1, max: 50, value: a.max_open }), active = h("input", { type: "checkbox", checked: a.active });
