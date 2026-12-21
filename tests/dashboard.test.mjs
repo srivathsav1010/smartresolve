@@ -130,6 +130,23 @@ test("human ratings include administrators and empty bars have no width", async 
   assert.match(root.textContent, /Agent and admin replies · 2 ratings/);
   assert.deepEqual(root.all().filter(n => n.className === "fill").map(n => n.style.width),
     ["80%", "0%", "80%", "0%", "0%"]);
+  const toggle = root.all().find(n => n.textContent === "Show percentages");
+  toggle.events.click();
+  const values = () => root.all().filter(n => n.className === "val").map(n => n.textContent);
+  assert.deepEqual(values(), ["50%", "0%", "50%", "0%", "0%"]);
+  toggle.events.click();
+  assert.deepEqual(values(), ["1", "0", "1", "0", "0"]);
+});
+
+test("switching article layouts preserves a filtered title", async () => {
+  const { root, type } = await knowledgeBase();
+  type("bill");
+  const toggle = root.all().find(n => n.textContent === "Card view");
+  toggle.events.click();
+  assert.match(root.visibleText, /Billing help/);
+  assert.ok(root.all().some(n => n.className === "kb-cards"));
+  toggle.events.click();
+  assert.match(root.visibleText, /Card view/);
 });
 
 test("initial AI answers, reopenings and current resolutions use explicit denominators", async () => {

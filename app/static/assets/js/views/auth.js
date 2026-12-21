@@ -45,6 +45,7 @@ export function authView(root, onToken) {
     hint.textContent = portals[role][2] + ".";
     for (const option of choices.children) option.setAttribute("aria-pressed", String(option.dataset.portal === role));
     const busy = value => {
+      card.setAttribute("aria-busy", String(value));
       for (const button of shell.querySelectorAll("button")) button.disabled = value;
     };
     const err = h("div", { class: "err-text", role: "alert", hidden: true });
@@ -57,7 +58,7 @@ export function authView(root, onToken) {
     } }, icon("eye", 18));
     const submit = h("button", { class: "btn lg", type: "submit", style: { width: "100%", marginTop: "4px" } }, action);
     const f = h("form", { novalidate: true, onsubmit: async (e) => {
-      e.preventDefault(); err.hidden = true;
+      e.preventDefault(); err.hidden = true; shell.classList.remove("invalid");
       if (!signin && name.value.trim().length < 2) { return fail("Enter your name (at least 2 letters)."); }
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.value.trim())) { email.focus(); return fail("Enter a valid email address, like name@example.com."); }
       if (!pw.value) { pw.focus(); return fail("Enter your password."); }
@@ -71,12 +72,16 @@ export function authView(root, onToken) {
         fail(ex.status === 401 ? "That email and password do not match. Check them and try again." : ex.status === 409 ? "An account with this email already exists. Sign in instead." : ex.message);
         busy(false); submit.replaceChildren(action);
       }
-      function fail(m) { err.textContent = m; err.hidden = false; }
+      function fail(m) { shell.classList.add("invalid"); err.textContent = m; err.hidden = false; }
     } },
       signin ? null : field("Your name", name),
       field("Email", email),
       h("label", { class: "field" }, h("span", { class: "lab" }, "Password"), h("div", { class: "pw" }, pw, eye), signin ? null : h("span", { class: "hint" }, "At least 8 characters.")),
       err, submit);
+    f.addEventListener("input", () => {
+      shell.classList.remove("invalid");
+      err.hidden = true;
+    });
     card.replaceChildren(
       h("div", { class: "portal-kicker" }, icon(symbol, 17), title + " workspace", h("span", { class: "barcode", "aria-hidden": "true" })),
       h("h2", signin ? title + " sign in" : "Create your account"),

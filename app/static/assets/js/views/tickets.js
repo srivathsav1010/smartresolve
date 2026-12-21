@@ -1,4 +1,4 @@
-import { ticketFan, scorePercent, h, icon, api, session, toast, openDialog, confirmDialog, field, emptyState, loadingBlock, banner, timeAgo, fullTime, statusTag, statusLabel, priorityChip, slaText, minsText, initials, plural, debounce, PRIORITY_RANK } from "../core.js";
+import { writingCounter, ticketFan, scorePercent, h, icon, api, session, toast, openDialog, confirmDialog, field, emptyState, loadingBlock, banner, timeAgo, fullTime, statusTag, statusLabel, priorityChip, slaText, minsText, initials, plural, debounce, PRIORITY_RANK } from "../core.js";
 
 // Only number consecutive instructions. Keep qualifications and policy text separate.
 export function formatSteps(text) {
@@ -31,6 +31,13 @@ export function ticketDetail({ container, id, onChanged, back }) {
   const threadEl = h("div", { class: "thread", "aria-live": "polite" }), actionEl = h("div"), composerHost = h("div");
   mainEl.append(threadEl, actionEl, composerHost);
   const wrap = h("article", { class: "ticket" + (staff ? "" : " solo") }, headEl, mainEl, staff ? sideEl : null);
+  const detailsToggle = h("button", { class: "btn outline sm", "aria-expanded": "true", onclick: () => {
+    sideEl.hidden = !sideEl.hidden;
+    wrap.classList.toggle("reading", sideEl.hidden);
+    detailsToggle.textContent = sideEl.hidden ? "Show details" : "Hide details";
+    detailsToggle.setAttribute("aria-expanded", String(!sideEl.hidden));
+  } }, "Hide details");
+  let previousMessages = null;
   container.replaceChildren(wrap);
 
   async function load(first) {
@@ -55,7 +62,7 @@ export function ticketDetail({ container, id, onChanged, back }) {
   function paint(msgs) {
     const t = ticket;
     headEl.replaceChildren(
-      back || null,
+      ...(back ? [back] : []), ...(staff ? [detailsToggle] : []),
       h("div", { class: "muted small" }, "Ticket #" + t.id + " opened " + timeAgo(t.created_at)),
       h("h1", t.subject),
       h("div", { class: "facts-inline" }, statusTag(t.status), staff ? priorityChip(t.priority) : null,
@@ -71,6 +78,12 @@ export function ticketDetail({ container, id, onChanged, back }) {
           h("div", { class: "msg-body" }, m.reopen_reason || "No reason provided.")));
       } else threadEl.appendChild(msgNode("system", "", m.created_at, m.text));
     }
+    if (previousMessages) {
+      const incoming = msgs.filter(m => !previousMessages.has(m.id) && m.author_type === (staff ? "customer" : "agent"));
+      const nodes = threadEl.querySelectorAll(staff ? ".msg.customer" : ".msg.agent");
+      for (const node of Array.from(nodes).slice(nodes.length - incoming.length)) node.classList.add("arrived");
+    }
+    previousMessages = new Set(msgs.map(m => m.id));
     paintActions(msgs);
     if (staff) { paintSide(); paintComposer(msgs); }
     else paintCustomerReply(t);
@@ -91,6 +104,8 @@ export function ticketDetail({ container, id, onChanged, back }) {
     if (composerHost.firstChild) return; // Keep unsent text and focus across live refreshes.
     const input = h("textarea", { class: "textarea text", id: "customer-reply", maxlength: 5000,
       placeholder: "Add details or ask a follow-up question", "aria-describedby": "reply-hint" });
+    const count = writingCounter(input);
+    input.setAttribute("aria-describedby", "reply-hint " + count.el.id);
     const notice = h("span", { role: "status", class: "small err-text" });
     const send = h("button", { class: "btn", type: "submit" }, "Send reply");
     async function submit(event) {
@@ -100,18 +115,20 @@ export function ticketDetail({ container, id, onChanged, back }) {
       if (text.length < 2) { notice.textContent = "Enter at least two characters."; input.focus(); return; }
       notice.textContent = "";
       input.readOnly = send.disabled = true;
+      send.setAttribute("aria-busy", "true");
+      send.textContent = "Sending...";
       try {
         await api("/tickets/" + t.id + "/messages", { method: "POST", body: JSON.stringify({ text }) });
-        input.value = "";
+        input.value = ""; count.update();
         toast("Your reply was sent.");
         await load(false);
       } catch (e) { notice.textContent = e.message; }
-      finally { input.readOnly = send.disabled = false; }
+      finally { input.readOnly = send.disabled = false; send.removeAttribute("aria-busy"); send.textContent = "Send reply"; }
     }
     composerHost.appendChild(h("form", { class: "composer", onsubmit: submit },
       h("label", { for: "customer-reply" }, h("b", "Reply to support")),
       h("p", { id: "reply-hint", class: "small muted" }, "Leave out passwords, verification codes and full card numbers."),
-      input, h("div", { class: "bar" }, notice, send)));
+      input, count.el, h("div", { class: "bar" }, notice, send)));
   }
   function feedback(t, confirmed) {
     const box = h("section", { style: { marginTop: "26px" }, "aria-label": "Your feedback" });
@@ -166,6 +183,7 @@ export function ticketDetail({ container, id, onChanged, back }) {
   }
 
   // ---------- staff: side panel ----------
+  let decisionOpen = false, evidenceOpen;
   function paintSide() {
     const t = ticket, s = slaText(t);
     sideEl.replaceChildren();
@@ -189,31 +207,68 @@ export function ticketDetail({ container, id, onChanged, back }) {
     api("/tickets/" + t.id + "/similar").then((list) => {
       if (!alive) return; sim.replaceChildren();
       if (!list.length) { sim.textContent = "No similar tickets found."; return; }
-      for (const x of list.slice(0, 4)) sim.appendChild(h("div", { style: { padding: "3px 0" } }, h("a", { href: "#/queue/" + x.ticket_id }, "#" + x.ticket_id), " " + x.subject.slice(0, 40) + (x.subject.length > 40 ? "..." : ""), h("span", { class: "muted" }, "  " + scorePercent(x.score))));
+      for (const x of list.slice(0, 4)) {
+        const label = "#" + x.ticket_id;
+        sim.appendChild(h("div", { class: "similar-row" },
+          h("a", { href: "#/queue/" + x.ticket_id }, label),
+          h("button", { type: "button", class: "compare-link", title: "Compare " + label + " with this ticket",
+            "aria-label": "Compare ticket " + label + " with this ticket", onclick: () => compareTicket(t, x) }, x.subject),
+          h("span", { class: "muted" }, scorePercent(x.score))));
+      }
     }).catch(() => { sim.textContent = ""; });
     sideEl.appendChild(decisionFold(t));
+  }
+
+  async function compareTicket(current, match) {
+    const panel = (t, label) => h("section", {}, h("p", { class: "small muted" }, label + " · #" + t.id),
+      h("h3", t.subject), h("div", { class: "row wrap" }, statusTag(t.status), priorityChip(t.priority)),
+      h("div", { class: "msg-body" }, t.description));
+    const other = h("div", { role: "status" }, loadingBlock(3));
+    openDialog({ title: "Compare tickets", wide: true, body: h("div", {},
+      h("p", { class: "small muted" }, "Similarity " + scorePercent(match.score) + ". Check both requests before treating them as duplicates."),
+      h("div", { class: "ticket-compare" }, panel(current, "Current"), other)) });
+    try {
+      const t = await api("/tickets/" + match.ticket_id);
+      other.replaceChildren(panel(t, "Similar"));
+    } catch (e) {
+      other.replaceChildren(banner("err", "alert", e.status === 403 ? "You do not have access to this ticket." : e.message));
+    }
   }
 
   function decisionFold(t) {
     const body = h("div", { style: { paddingBottom: "12px" } });
     const d = h("details", { class: "fold" }, h("summary", icon("chevron", 14), "How the assistant decided"), body);
+    d.open = decisionOpen;
     let loaded = false;
     d.addEventListener("toggle", async () => {
+      if (!d.isConnected) return;
+      decisionOpen = d.open;
       if (!d.open || loaded) return; loaded = true; body.replaceChildren(loadingBlock(2));
       try {
         const g = await api("/tickets/" + t.id + "/gate"), sg = g.signals || {};
         const pctW = Math.min(100, Math.round(g.score * 100)), thr = Math.min(100, Math.round(g.threshold * 100));
+        const evidence = sg.sentence_support || [];
+        const supported = evidence.filter(x => x.supported).length;
+        const checks = h("details", { class: "evidence", open: evidenceOpen ?? (supported < evidence.length) },
+          h("summary", supported + " of " + evidence.length + " statements backed by articles"),
+          evidence.map(x => h("div", { class: "support-line" + (x.supported ? "" : " no") },
+            icon(x.supported ? "check" : "x", 14), h("span", h("b", x.supported ? "Backed" :
+              x.durations_supported === false ? "Time period differs from article" : "Unsupported"), " ", x.sentence))));
+        checks.addEventListener("toggle", () => {
+          if (checks.isConnected) evidenceOpen = checks.open;
+        });
         body.replaceChildren(
           h("div", { class: "row", style: { marginBottom: "6px" } }, h("span", { class: "tag " + (g.decision === "auto_resolve" ? "ai" : "warn") }, g.decision === "auto_resolve" ? "Answered automatically" : "Passed to a person")),
-          h("div", { class: "small" }, "Confidence " + scorePercent(g.score) + " (needs " + scorePercent(g.threshold) + ")"),
-          h("div", { class: "meter", role: "img", "aria-label": "Confidence " + scorePercent(g.score) + " against a threshold of " + scorePercent(g.threshold) }, h("i", { style: { width: pctW + "%" } }), h("u", { style: { left: thr + "%" } })),
-          g.override ? h("p", { class: "small", style: { marginTop: "8px" } }, REASON[g.override] || g.reason) : h("p", { class: "small muted", style: { marginTop: "8px" } }, g.decision === "auto_resolve" ? "Confidence reached the threshold." : "Confidence was below the threshold."),
+          h("div", { class: "decision-values" },
+            h("div", {}, "Confidence", h("b", scorePercent(g.score))),
+            h("div", {}, "Threshold", h("b", scorePercent(g.threshold)))),
+          h("div", { class: "meter decision-score", role: "img", "aria-label": "Confidence " + scorePercent(g.score) + " against a threshold of " + scorePercent(g.threshold) }, h("i", { style: { width: pctW + "%" } }), h("u", { style: { left: thr + "%" } })),
+          g.override ? h("p", { class: "small decision-reason" }, REASON[g.override] || g.reason) : h("p", { class: "small muted", style: { marginTop: "8px" } }, g.decision === "auto_resolve" ? "Confidence reached the threshold." : "Confidence was below the threshold."),
           h("dl", { class: "facts", style: { marginTop: "10px", fontSize: "13px" } },
             h("dt", "Article match"), h("dd", scorePercent(sg.top_similarity)),
             h("dt", "Reply backed by article"), h("dd", Math.round((sg.grounding || 0) * 100) + "%"),
             h("dt", "Mood penalty"), h("dd", scorePercent(sg.sentiment_penalty || 0))),
-          ...(sg.sentence_support || []).map((x) => h("div", { class: "support-line" + (x.supported ? "" : " no") }, icon(x.supported ? "check" : "x", 14),
-            h("span", (x.supported ? "Backed: " : x.durations_supported === false ? "Time period differs from the matched source: " : "Not backed: ") + x.sentence))));
+          ...(evidence.length ? [checks] : []));
       } catch (e) { body.replaceChildren(h("p", { class: "small muted" }, e.status === 404 ? "No decision was recorded for this ticket (an agent or admin may have handled it directly)." : e.message)); }
     });
     return d;
@@ -256,13 +311,17 @@ export function ticketDetail({ container, id, onChanged, back }) {
     const ta = h("textarea", { class: "textarea text", id: "reply-text", maxlength: 5000, placeholder: "Write your reply to the customer", "aria-label": "Your reply" });
     const note = h("span", { class: "small muted", role: "status" });
     draftNote = note;
-    function resizeReply() {
+    const count = writingCounter(ta);
+    function resizeReply(event) {
+      if (!event) count.update();
       ta.style.height = "auto";
       ta.style.height = ta.scrollHeight + "px";
     }
     ta.addEventListener("input", resizeReply);
     const send = (resolve) => async (ev) => {
       const text = ta.value.trim(); if (text.length < 2) { note.className = "small err-text"; note.textContent = "Write a reply first."; ta.focus(); return; }
+      // Inserting a saved reply can exceed the native typing limit.
+      if (ta.value.length > ta.maxLength) { ta.focus(); return; }
       const btn = ev.currentTarget;
       const controls = [...composerHost.querySelectorAll("button, select, textarea")].filter(el => !el.disabled);
       controls.forEach(el => { el.disabled = true; });
@@ -291,9 +350,23 @@ export function ticketDetail({ container, id, onChanged, back }) {
     api("/canned?ticket_id=" + t.id).then((list) => { for (const c of list) { byId[c.id] = c; sel.appendChild(h("option", { value: c.id }, c.category + ": " + c.title)); } if (!list.length) sel.firstChild.textContent = "No saved replies yet"; }).catch(() => {});
     sel.addEventListener("change", () => { const c = byId[sel.value]; if (!c) return; ta.value = ta.value.trim() ? ta.value.replace(/\s+$/, "") + "\n\n" + c.body : c.body; note.className = "small muted"; note.textContent = "Saved reply inserted. Edit it before sending."; sel.value = ""; resizeReply(); ta.focus(); });
     note.id = "reply-help";
-    ta.setAttribute("aria-describedby", note.id);
+    ta.setAttribute("aria-describedby", note.id + " " + count.el.id);
+    const pin = h("button", { type: "button", class: "btn quiet sm", "aria-pressed": "false",
+      title: "Keep the reply visible while reading the conversation", onclick: () => {
+        const pinned = composerHost.classList.toggle("pinned");
+        pin.setAttribute("aria-pressed", String(pinned));
+        pin.textContent = pinned ? "Unpin" : "Pin reply";
+      } }, "Pin reply");
+    const expand = h("button", { type: "button", class: "btn quiet sm", "aria-expanded": "false", onclick: () => {
+      const expanded = ta.classList.toggle("large-editor");
+      expand.setAttribute("aria-expanded", String(expanded));
+      expand.textContent = expanded ? "Compact" : "Expand";
+      resizeReply();
+      ta.focus();
+    } }, "Expand");
+    composerHost.classList.remove("pinned");
     composerHost.appendChild(h("section", { class: "composer", "aria-label": "Reply to customer" },
-      h("label", { for: ta.id, class: "reply-label" }, "Reply to customer"), ta,
+      h("div", { class: "editor-heading" }, h("label", { for: ta.id, class: "reply-label" }, "Reply to customer"), pin, expand), ta, count.el,
       h("div", { class: "bar reply-tools" }, sel, gen), note, h("div", { class: "reply-actions" },
       h("button", { class: "btn outline", onclick: send(false) }, icon("send", 15), "Send reply"), h("button", { class: "btn", onclick: send(true) }, icon("check", 15), "Send and resolve"))));
     if (customerId) {
@@ -325,7 +398,7 @@ export async function deskView({ root, parts, go }) {
   let detail = null, detailId = null;
   const listHost = h("div", { class: "queue", role: "group", "aria-label": "Tickets" }), summary = h("p", { class: "summary", "aria-live": "polite" });
   const results = h("span", { role: "status", class: "small muted" });
-  const search = h("input", { class: "input", type: "search", placeholder: "Search by subject or number", "aria-label": "Search tickets", id: "queue-search" });
+  const search = h("input", { class: "input", type: "search", placeholder: "Search by subject or number", "aria-label": "Search tickets", id: "queue-search", "aria-keyshortcuts": "/" });
   const segHost = h("div", { class: "seg", role: "group", "aria-label": "Show" });
   const prio = h("select", { class: "select", "aria-label": "Priority" }, h("option", { value: "" }, "Any priority"), ...["Critical", "High", "Medium", "Low"].map((p) => h("option", { value: p }, p)));
   const sort = h("select", { class: "select", "aria-label": "Sort" }, h("option", { value: "urgent" }, "Most urgent first"), h("option", { value: "newest" }, "Newest first"));
@@ -334,8 +407,31 @@ export async function deskView({ root, parts, go }) {
   const desk = h("div", { class: "desk", "data-open": String(!!state.selected) },
     h("section", { class: "pane pane-list", "aria-label": "Queue" },
       h("div", { class: "list-head" }, h("div", { class: "row between" }, h("h1", "Queue"), h("button", { class: "btn quiet sm", onclick: () => load(true), "aria-label": "Refresh" }, icon("refresh", 15))), summary,
-        h("div", { class: "tools" }, h("div", { class: "search" }, icon("search", 16), search), segHost, h("div", { class: "row wrap" }, prio, sort, me.role === "agent" ? mineLab : null))),
+        h("div", { class: "tools" }, h("div", { class: "search" }, icon("search", 16), search, h("kbd", { "aria-hidden": "true" }, "/")), segHost, h("div", { class: "row wrap" }, prio, sort, me.role === "agent" ? mineLab : null))),
       h("div", { class: "queue-results" }, results), listHost), detailHost);
+  const divider = h("div", { class: "queue-divider", role: "separator", tabindex: "0",
+    "aria-label": "Queue width", "aria-orientation": "vertical", "aria-valuemin": "300",
+    "aria-valuemax": "460", "aria-valuenow": "340", title: "Drag or use arrow keys. Double-click to reset." });
+  desk.appendChild(divider);
+  function resize(width) {
+    const value = Math.round(Math.max(300, Math.min(460, width)));
+    desk.style.setProperty("--queue-width", value + "px");
+    divider.setAttribute("aria-valuenow", String(value));
+  }
+  divider.onpointerdown = e => { if (!e.button) divider.setPointerCapture(e.pointerId); };
+  divider.onpointermove = e => {
+    if (divider.hasPointerCapture(e.pointerId)) resize(e.clientX - desk.getBoundingClientRect().left);
+  };
+  divider.ondblclick = () => {
+    desk.style.removeProperty("--queue-width");
+    divider.setAttribute("aria-valuenow", String(desk.firstChild.offsetWidth));
+  };
+  divider.onkeydown = e => {
+    const width = desk.firstChild.offsetWidth;
+    const sizes = { ArrowLeft: width - 12, ArrowRight: width + 12, Home: 300, End: 460 };
+    if (Object.hasOwn(sizes, e.key)) { e.preventDefault(); resize(sizes[e.key]); }
+  };
+  divider.onfocus = () => divider.setAttribute("aria-valuenow", String(desk.firstChild.offsetWidth));
   root.replaceChildren(desk);
 
   function counts() {
@@ -413,7 +509,19 @@ export async function deskView({ root, parts, go }) {
   search.addEventListener("input", debounce(() => { state.q = search.value; state.shown = 40; draw(); }, 150));
   prio.addEventListener("change", () => { state.priority = prio.value; draw(); }); sort.addEventListener("change", () => { state.sort = sort.value; draw(); });
   mine.addEventListener("change", () => { state.mine = mine.checked; draw(); });
-  const onKey = (e) => { if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); search.focus(); } };
+  const onKey = (e) => {
+    if (document.activeElement?.parentElement === listHost && ["ArrowDown", "ArrowUp"].includes(e.key)) {
+      e.preventDefault();
+      const target = e.key === "ArrowDown" ? document.activeElement.nextElementSibling : document.activeElement.previousElementSibling;
+      if (target?.matches(".q-row")) target.focus();
+      return;
+    }
+    if (e.key !== "/" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    if (document.activeElement.isContentEditable || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    if (document.querySelector("dialog[open]") || !search.getClientRects().length) return;
+    e.preventDefault();
+    search.focus();
+  };
   document.addEventListener("keydown", onKey);
   showDetail(); await load(false);
   return {
