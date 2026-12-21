@@ -1,43 +1,77 @@
-import { ticketFan, h, icon, api, session, toast, field, timeAgo, statusTag, plural, minsText, emptyState, banner } from "../core.js";
+import { writingCounter, ticketFan, h, icon, api, session, toast, field, timeAgo, statusTag, plural, minsText, emptyState, banner } from "../core.js";
 
 export async function homeView({ root, go }) {
   const first = (session.me.name || "").split(/\s+/)[0];
   const subject = h("input", { class: "input", id: "t-subject", maxlength: 200, autocomplete: "off", placeholder: "For example: I was charged twice" });
   const desc = h("textarea", { class: "textarea text", id: "t-desc", maxlength: 5000, style: { minHeight: "150px" }, placeholder: "Tell us what happened and what you expected. Include order numbers or error messages if you have them." });
-  const counter = h("div", { class: "counter" }, "0 / 5000");
-  const err = h("div", { class: "err-text", role: "alert", hidden: true });
+  const counter = writingCounter(desc, true).el;
+  desc.setAttribute("aria-describedby", counter.id);
+  const err = h("div", { class: "err-text", id: "request-error", role: "alert", hidden: true });
   const submit = h("button", { class: "btn lg", type: "submit" }, icon("send", 17), "Send to support");
-  desc.addEventListener("input", () => { counter.textContent = desc.value.length + " / 5000"; });
+  function clearValidation() {
+    for (const input of [subject, desc]) {
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-errormessage");
+    }
+    err.hidden = true;
+  }
+  for (const [input, min] of [[subject, 3], [desc, 10]]) {
+    input.addEventListener("input", () => {
+      if (input.hasAttribute("aria-invalid") && input.value.trim().length >= min) clearValidation();
+    });
+  }
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  let active = "All";
+  const filters = h("div", { class: "home-filters", role: "group", "aria-label": "Filter recent tickets" });
   const summary = h("p", { class: "lede", style: { marginTop: "6px" } });
   const recent = h("div", { class: "recent" }, h("div", { role: "status" }, "Loading tickets…", h("div", { class: "skel" })));
   const prompt = h("div");
 
   const form = h("form", { class: "ask", novalidate: true, onsubmit: async (e) => {
-    e.preventDefault(); err.hidden = true;
+    e.preventDefault(); clearValidation();
     const s = subject.value.trim(), d = desc.value.trim();
-    const bad = (m, el) => { err.textContent = m; err.hidden = false; el.focus(); };
+    const bad = (m, el) => {
+      err.textContent = m; err.hidden = false;
+      el.setAttribute("aria-invalid", "true");
+      el.setAttribute("aria-errormessage", err.id);
+      el.focus();
+    };
     if (s.length < 3) return bad("Give your request a short title (at least 3 characters).", subject);
     if (d.length < 10) return bad("Describe the problem in a sentence or two (at least 10 characters).", desc);
     submit.disabled = true; submit.setAttribute("aria-busy", "true"); submit.textContent = "Sending…";
     try {
       const t = await api("/tickets", { method: "POST", body: JSON.stringify({ subject: s, description: d }) });
-      toast("Ticket #" + t.id + " sent." + (t.possible_duplicate ? " It looks similar to one you sent earlier, so we will link them." : ""));
+      toast("Ticket #" + t.id + " sent." + (t.possible_duplicate ? " It looks similar to one you sent earlier, so we will link them." : ""), "success");
       go("tickets/" + t.id);
-    } catch (ex) { bad(ex.message, subject); submit.disabled = false; submit.removeAttribute("aria-busy"); submit.replaceChildren(icon("send", 17), "Send to support"); }
+    } catch (ex) { err.textContent = ex.message; err.hidden = false; submit.disabled = false; submit.removeAttribute("aria-busy"); submit.replaceChildren(icon("send", 17), "Send to support"); }
   } },
     h("h2", icon("pencil", 18), "New request"), field("What is this about?", subject), field("What happened?", desc), counter, err,
     h("div", { class: "row between wrap", style: { marginTop: "10px" } }, h("span", { class: "muted small" }, "Leave out passwords, verification codes and full card numbers."), submit));
 
   root.replaceChildren(h("div", { class: "page support-home" },
-    h("section", { class: "hero" }, h("h1", "How can we ", h("em", "help" + (first ? ", " + first : "") + "?")), h("p", { class: "lede" }, "Ask a question here. If the assistant needs help, a support agent will take over."), ticketFan()), form,
-    h("section", { class: "section" }, h("div", { class: "row between wrap" }, h("h2", "Recent tickets"), h("a", { href: "#/tickets" }, "See all tickets")), summary, prompt, recent)));
+    h("section", { class: "hero" }, h("p", { class: "greeting" }, greeting + (first ? ", " + first : "")), h("h1", "How can we ", h("em", "help?")), h("p", { class: "lede" }, "Ask a question here. If the assistant needs help, a support agent will take over."), ticketFan()), form,
+    h("section", { class: "section" }, h("div", { class: "row between wrap" }, h("h2", "Recent tickets"), h("a", { href: "#/tickets" }, "See all tickets")), summary, filters, prompt, recent)));
 
   async function load() {
     try {
       const [list, mine] = await Promise.all([api("/tickets/mine"), api("/analytics/mine").catch(() => null)]);
-      recent.replaceChildren();
-      if (!list.length) recent.appendChild(emptyState("No tickets yet", "Your tickets and the answers to them will show up here."));
-      for (const t of list.slice(0, 5)) recent.appendChild(h("a", { class: "t-row", href: "#/tickets/" + t.id }, h("div", { class: "row between", style: { alignItems: "baseline" } }, h("b", t.subject), statusTag(t.status)), h("div", { class: "muted small", style: { marginTop: "3px" } }, "Ticket #" + t.id + ", sent " + timeAgo(t.created_at))));
+      const done = list.filter(t => ["resolved", "resolved_by_ai"].includes(t.status));
+      const sets = { All: list, Open: list.filter(t => !["resolved", "resolved_by_ai"].includes(t.status)), Answered: done };
+      const renderRecent = () => {
+        for (const button of filters.children) button.setAttribute("aria-pressed", String(active === button.dataset.filter));
+        recent.replaceChildren();
+        if (!sets[active].length) recent.appendChild(emptyState(list.length ? "No " + active.toLowerCase() + " tickets" : "No tickets yet",
+          list.length ? "Select All to see your other requests." : "Your first request will appear here after you send it."));
+        for (const t of sets[active].slice(0, 5)) recent.appendChild(h("a", { class: "t-row", href: "#/tickets/" + t.id, title: t.description?.slice(0, 240) }, h("div", { class: "row between", style: { alignItems: "baseline" } }, h("b", t.subject), statusTag(t.status)), h("div", { class: "muted small", style: { marginTop: "3px" } }, "Ticket #" + t.id + ", sent " + timeAgo(t.created_at))));
+      };
+      const focused = filters.contains(document.activeElement);
+      const previous = document.activeElement?.dataset?.filter;
+      filters.replaceChildren(...Object.entries(sets).map(([name, tickets]) =>
+        h("button", { type: "button", dataset: { filter: name }, onclick: () => { active = name; renderRecent(); } },
+          name, h("b", String(tickets.length)))));
+      if (focused) Array.from(filters.children).find(b => b.dataset.filter === previous)?.focus({ preventScroll: true });
+      renderRecent();
       summary.textContent = "";
       if (mine && mine.tickets) {
         const bits = [];

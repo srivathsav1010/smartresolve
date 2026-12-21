@@ -52,13 +52,19 @@ async function render() {
     active.style.setProperty("--slide", dx + "px");
     active.style.setProperty("--scale", previous.offsetWidth / active.offsetWidth);
   }
+  if (role !== "customer" && previous && active && previous !== active &&
+      matchMedia("(min-width:1161px) and (prefers-reduced-motion: no-preference)").matches) {
+    active.style.setProperty("--nav-offset", (previous.offsetTop - active.offsetTop) + "px");
+    active.classList.remove("nav-glide");
+    requestAnimationFrame(() => active.classList.add("nav-glide"));
+  }
   const title = NAV[role].find(([key]) => key === name)?.[1] || "Notifications";
   document.title = title + " | SmartResolve";
   $(".nav-current").textContent = title;
   $(".workspace-page").textContent = title;
   window.scrollTo(0, 0);
   view.focus({ preventScroll: true });
-  try { current = (await table[name]({ root: view, parts, go, session })) || null; }
+  try { current = (await table[name]({ root: view, parts, go, session, refreshBell })) || null; }
   catch (e) { view.replaceChildren(h("div", { class: "page" }, h("div", { class: "banner err" }, icon("alert"), h("div", e.message)))); current = null; }
 }
 
@@ -83,10 +89,22 @@ function buildBell() {
   const btn = h("button", { class: "icon-btn", "aria-label": "Notifications" }, icon("bell", 20), badge);
   bell = popover(btn, async (pop, close) => {
     const notes = await api("/notifications");
-    pop.appendChild(h("div", { class: "pop-head row between" }, h("b", "Notifications"), h("button", { class: "btn quiet sm", onclick: async () => { await api("/notifications/read-all", { method: "POST" }); refreshBell(); } }, "Mark all read")));
+    const mark = h("button", { class: "btn quiet sm", onclick: async () => {
+      mark.disabled = true;
+      try { await api("/notifications/read-all", { method: "POST" }); close(); await refreshAll(); }
+      catch (e) { toast(e.message, "err"); mark.disabled = false; }
+    } }, "Mark all read");
+    pop.appendChild(h("div", { class: "pop-head row between" }, h("b", "Notifications"), mark));
     const list = h("div", { class: "note-list" });
     if (!notes.length) list.appendChild(h("p", { class: "muted", style: { padding: "20px 14px" } }, "Nothing yet. Updates on your tickets will show up here."));
-    for (const n of notes.slice(0, 8)) {
+    const byRead = notes.filter(n => !n.read_at).concat(notes.filter(n => n.read_at)).slice(0, 8);
+    let group;
+    for (const n of byRead) {
+      const label = n.read_at ? "Read" : "Unread";
+      if (group !== label) {
+        list.appendChild(h("h3", { class: "note-group" }, label));
+        group = label;
+      }
       list.appendChild(h("button", { class: "note" + (n.read_at ? "" : " unread"), onclick: async () => {
         close(); if (!n.read_at) { try { await api("/notifications/" + n.id + "/read", { method: "POST" }); } catch (e) { /* ignore */ } refreshBell(); }
         const t = noteTarget(n); if (t) go(t);
@@ -150,24 +168,30 @@ function openPalette() {
   function filter() {
     const terms = input.value.toLowerCase().trim().split(/\s+/);
     results.replaceChildren();
+    const groups = new Map();
     for (const [path, title] of pages) {
       const [symbol, description] = destinations[path];
       if (!terms.every(term => (title + " " + description).toLowerCase().includes(term))) continue;
-      results.append(h("button", { class: "destination", onclick: () => {
+      const group = ["team","replies","activity"].includes(path) ? "Administration" :
+        ["insights","satisfaction"].includes(path) ? "Reporting" : "Workspace";
+      if (!groups.has(group)) groups.set(group, h("div", { role: "group", "aria-label": group },
+        h("div", { class: "palette-label", "aria-hidden": "true" }, group)));
+      groups.get(group).append(h("button", { class: "destination", onclick: () => {
         close(); go(path); $("#view").focus({ preventScroll: true });
       } }, icon(symbol, 19), h("span", h("b", title), h("small", description))));
     }
-    const n = results.children.length;
+    results.append(...groups.values());
+    const n = results.querySelectorAll(".destination").length;
     count.textContent = n ? n + (n === 1 ? " destination" : " destinations") : "No matches. Try another word.";
   }
   input.oninput = filter;
   dlg.addEventListener("keydown", e => {
     if (e.isComposing) return;
     if (e.key === "Escape") { e.preventDefault(); close(); return; }
-    if (e.key === "Enter" && e.target === input) { e.preventDefault(); results.firstChild?.click(); }
+    if (e.key === "Enter" && e.target === input) { e.preventDefault(); results.querySelector(".destination")?.click(); }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
-    const items = [input, ...results.children];
+    const items = [input, ...results.querySelectorAll(".destination")];
     const index = items.indexOf(document.activeElement);
     items[(index + items.length + (e.key === "ArrowDown" ? 1 : -1)) % items.length].focus();
   });
@@ -193,7 +217,7 @@ function buildShell() {
     collapse.setAttribute("aria-label", collapse.title);
   };
   setRail(matchMedia("(max-width: 1439px)").matches);
-  collapse.onclick = () => setRail(app.dataset.compact !== "true");
+  collapse.onclick = () => { app.classList.add("rail-ready"); setRail(app.dataset.compact !== "true"); };
   const nav = h("nav", { class: "nav", id: "main-nav", "aria-label": "Main" }, links, collapse);
   const toggle = h("button", { class: "nav-toggle", "aria-expanded": "false", "aria-controls": nav.id },
     h("span", { class: "menu-lines", "aria-hidden": "true" }), h("span", "Menu"), h("span", { class: "nav-current" }), icon("chevronDown", 16));
@@ -281,6 +305,7 @@ async function boot() {
     session.token = token; session.me = me; saveToken(token);
     if (!location.hash || location.hash === "#/") location.hash = session.me.role === "customer" ? "#/home" : "#/queue";
     enter();
+    toast("Signed in to the " + ROLE_NAME[role] + " workspace.", "success");
   });
 }
 boot();

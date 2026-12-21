@@ -10,11 +10,29 @@ const openTables = new Set();
 
 const fig = (label, value, alert) => h("div", { class: "fig" + (alert ? " alert" : "") }, h("b", String(value)), h("span", label));
 const figures = (...items) => h("div", { class: "figures" }, items);
-function chartBox(title, sub) { const b = h("div", { class: "chart" }, h("h3", title)); if (sub) b.appendChild(h("div", { class: "sub" }, sub)); return b; }
+function chartBox(title, sub) {
+  const box = h("div", { class: "chart" });
+  const expand = h("button", { class: "btn quiet sm chart-expand", "aria-label": "Expand " + title,
+    onclick: async () => {
+      try {
+        if (document.fullscreenElement === box) await document.exitFullscreen();
+        else await box.requestFullscreen();
+      } catch { toast("Your browser could not expand this chart.", "err"); }
+    } }, "Expand");
+  expand.hidden = !document.fullscreenEnabled;
+  box.addEventListener("fullscreenchange", () => {
+    const action = document.fullscreenElement === box ? "Exit full screen" : "Expand";
+    expand.textContent = action;
+    expand.setAttribute("aria-label", action + " " + title);
+  });
+  box.append(h("div", { class: "row between" }, h("h3", title), expand));
+  if (sub) box.appendChild(h("div", { class: "sub" }, sub));
+  return box;
+}
 function tableView(box, id, head, rows) {
   const d = h("details", {}, h("summary", "Show as a table"));
   d.open = openTables.has(id); d.addEventListener("toggle", () => { if (d.open) openTables.add(id); else openTables.delete(id); });
-  d.appendChild(h("table", {}, h("thead", {}, h("tr", head.map((x) => h("th", x)))), h("tbody", rows.map((r) => h("tr", r.map((c) => h("td", String(c))))))));
+  d.appendChild(h("table", {}, h("thead", {}, h("tr", head.map((x) => h("th", x)))), h("tbody", rows.map((r) => h("tr", r.map(c => h("td", String(c))))))));
   box.appendChild(d);
 }
 function barList(box, id, items, label, colorOf) {
@@ -79,9 +97,12 @@ export async function insightsView({ root }) {
   } }, icon("download", 16), "Export tickets") : null;
   const body = h("div", {}, loadingBlock(4));
   root.replaceChildren(h("div", { class: "page" }, h("div", { class: "page-head" }, h("div", {}, h("h1", icon("chart", 22), "Insights"), h("p", { class: "lede" }, "How the assistant and the team are doing.")), h("div", { class: "row wrap" }, period, exp)), body));
-  let busy = false;
+  let busy = false, pending = false;
   async function load() {
-    if (busy) return; busy = true;
+    if (document.fullscreenElement) return;
+    if (busy) { pending = true; return; }
+    busy = true;
+    body.setAttribute("aria-busy", "true");
     try {
       const d = await api("/analytics/overview?days=" + period.value + "&tz=" + (-new Date().getTimezoneOffset()));
       const out = h("div"), mine = d.agents.length === 1 && me.role === "agent" ? d.agents[0] : null;
@@ -115,17 +136,25 @@ export async function insightsView({ root }) {
       const c7 = chartBox("Customer mood", "As detected when the ticket arrived"); barList(c7, "sentiment", d.by_sentiment, (i) => i.label, () => "var(--s1)");
       g.append(c1, c2, c3, c4, c5, c6, c7); out.appendChild(h("section", { class: "section" }, g));
       if (admin) {
+        const mostResolved = Math.max(1, ...d.agents.map(agent => agent.resolved));
         const rows = d.agents.map((r) => [r.name, r.open_now, r.at_risk_now, r.breached_now, r.resolved, minsText(r.avg_first_response_min), r.csat_average === null ? "none yet" : r.csat_average + " (" + r.csat_responses + ")"]);
         out.appendChild(h("section", { class: "section" }, h("h2", "Agents"), h("p", { class: "sub" }, "Open and past-deadline counts are live. The rest cover the period."),
-          h("div", { class: "tbl-wrap" }, h("table", { class: "tbl" }, h("thead", {}, h("tr", ["Agent", "Open now", "Near deadline", "Past deadline", "Resolved", "Average first reply", "Satisfaction"].map((x) => h("th", x)))), h("tbody", rows.map((r) => h("tr", r.map((c) => h("td", String(c))))))))));
+          h("div", { class: "tbl-wrap" }, h("table", { class: "tbl" }, h("thead", {}, h("tr", ["Agent", "Open now", "Near deadline", "Past deadline", "Resolved", "Average first reply", "Satisfaction"].map((x) => h("th", x)))), h("tbody", rows.map((r) => h("tr", r.map((c, i) => i === 4 ?
+            h("td", {}, h("span", { class: "resolved-volume", style: { backgroundSize: (c / mostResolved * 100) + "% 4px" },
+              title: "Resolved tickets in this period, relative to the team maximum" }, String(c))) :
+            h("td", String(c))))))))));
       }
       body.replaceChildren(out);
       rollFigures(body);
     } catch (e) { body.replaceChildren(banner("err", "alert", e.message)); }
-    finally { busy = false; }
+    finally {
+      busy = false;
+      body.setAttribute("aria-busy", "false");
+      if (pending) { pending = false; load(); }
+    }
   }
   period.addEventListener("change", load);
-  let lastW = window.innerWidth, t = null; const onResize = () => { clearTimeout(t); t = setTimeout(() => { if (window.innerWidth !== lastW) { lastW = window.innerWidth; load(); } }, 250); };
+  let lastW = window.innerWidth, t = null; const onResize = () => { clearTimeout(t); t = setTimeout(() => { if (!document.fullscreenElement && window.innerWidth !== lastW) { lastW = window.innerWidth; load(); } }, 250); };
   window.addEventListener("resize", onResize);
   await load();
   return { refresh: load, destroy: () => window.removeEventListener("resize", onResize) };

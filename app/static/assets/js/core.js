@@ -25,7 +25,22 @@ export function h(tag, attrs, ...kids) {
   return el;
 }
 
-// Decorative paper tickets share the portal's role colours.
+export function writingCounter(input, alwaysVisible = false) {
+  const el = h("span", { class: "counter", id: input.id + "-count" });
+  const update = () => {
+    const remaining = input.maxLength - input.value.length;
+    el.hidden = !alwaysVisible && remaining > 500;
+    el.dataset.limit = remaining < 0 ? "over" : remaining <= 100 ? "near" : "ok";
+    const unit = Math.abs(remaining) === 1 ? " character" : " characters";
+    el.textContent = remaining < 0 ? "Remove " + -remaining + unit :
+      remaining <= 100 ? remaining + unit + " left" : input.value.length + " / " + input.maxLength;
+  };
+  input.addEventListener("input", update);
+  update();
+  return { el, update };
+}
+
+// Decorative paper tickets share the portal colours.
 export function ticketFan() {
   return h("div", { class: "ticket-fan", "aria-hidden": "true" },
     ...["reply", "heart", "check"].map(symbol => h("span", icon(symbol, 32))));
@@ -163,7 +178,7 @@ export function rollFigures(host) {
 // ---------- toasts ----------
 export function toast(text, kind) {
   const box = $("#toasts"); if (!box) return;
-  const t = h("div", { class: "toast " + (kind || "") }, h("span", text), h("button", { "aria-label": "Dismiss", onclick: () => t.remove() }, icon("x", 14)));
+  const t = h("div", { class: "toast " + (kind || "") }, icon(kind === "err" ? "alert" : kind === "success" ? "checkCircle" : "info", 18), h("span", text), h("button", { "aria-label": "Dismiss", onclick: () => t.remove() }, icon("x", 14)));
   box.appendChild(t); while (box.children.length > 4) box.firstChild.remove();
   const dismiss = () => {
     if (!t.isConnected) return;
@@ -183,7 +198,9 @@ export function openDialog({ title, body, actions = [], wide = false, onClose })
   const foot = h("div", { class: "dlg-foot" });
   for (const a of actions) {
     const b = h("button", { class: "btn " + (a.kind || ""), type: "button" }, a.label);
-    b.addEventListener("click", async () => {
+    if (a.kind === "danger") enableHold(b);
+    b.addEventListener("click", async event => {
+      if (event.defaultPrevented) return;
       err.hidden = true; b.disabled = true; b.setAttribute("aria-busy", "true");
       try { await a.run({ close, fail: (m) => { err.textContent = m; err.hidden = false; } }); }
       catch (e) { err.textContent = e.message; err.hidden = false; }
@@ -198,6 +215,30 @@ export function openDialog({ title, body, actions = [], wide = false, onClose })
   const first = dlg.querySelector("input:not([type=hidden]), textarea, select"); if (first) first.focus();
   return { close, dlg };
 }
+// A short pointer press offers a second click. Keyboard and assistive clicks
+// can confirm immediately inside the existing confirmation dialog.
+function enableHold(button) {
+  const label = button.textContent;
+  button.textContent = "Hold to " + label.toLowerCase();
+  button.setAttribute("aria-label", label);
+  let started = null, armed = false;
+  button.addEventListener("pointerdown", event => {
+    if (event.button === 0 && event.isPrimary) started = performance.now();
+  });
+  const cancel = () => { started = null; };
+  button.addEventListener("pointercancel", cancel);
+  button.addEventListener("pointerleave", cancel);
+  button.addEventListener("click", event => {
+    if (event.detail && !armed && (started === null || performance.now() - started < 650)) {
+      event.preventDefault();
+      armed = true;
+      button.textContent = "Click again to confirm";
+      button.setAttribute("aria-label", button.textContent);
+    }
+    cancel();
+  });
+}
+
 export function confirmDialog({ title, message, confirmLabel = "Confirm", danger = false }) {
   return new Promise((resolve) => {
     let done = false; const finish = (v) => { if (!done) { done = true; resolve(v); } };
