@@ -44,6 +44,39 @@ def last_agent_author(db: Session) -> dict[int, int]:
     return out
 
 
+def review_lists(tickets, decisions, workflows, surveys, open_now, now):
+    """Use recorded events, never inferred correctness or a predicted breach."""
+    gaps = {}
+    low = {s.ticket_id for s in surveys if s.handled_by is None and s.rating <= 2}
+    quality = []
+    for ticket in sorted(tickets, key=lambda t: t.id, reverse=True):
+        decision = decisions.get(ticket.id)
+        if not decision:
+            continue
+        item = {"id": ticket.id, "subject": ticket.subject}
+        if decision.decision == "auto_resolve":
+            if ticket.status not in ("resolved_by_ai", "open", "processing"):
+                quality.append(dict(item, reason="Reopened after AI answer"))
+            elif ticket.id in low:
+                quality.append(dict(item, reason="AI answer rated 1 or 2"))
+        elif decision.override in ("no_draft", "ungrounded"):
+            workflow = workflows.get(ticket.id)
+            topic = workflow.category if workflow else "Unclassified"
+            gaps.setdefault(topic, []).append(item)
+    deadlines = []
+    for ticket in open_now:
+        wf = workflows.get(ticket.id)
+        state = sla.state(wf, now)
+        if state in ("at_risk", "breached"):
+            deadlines.append({"id": ticket.id, "subject": ticket.subject, "state": state,
+                              "minutes_left": sla.minutes_left(wf, now)})
+    deadlines.sort(key=lambda row: (row["minutes_left"], row["id"]))
+    recurring = [{"topic": topic, "count": len(items), "samples": items[:3]}
+                 for topic, items in gaps.items() if len(items) >= 2]
+    recurring.sort(key=lambda row: (-row["count"], row["topic"]))
+    return {"coverage": recurring, "quality": quality, "deadlines": deadlines}
+
+
 def overview(db: Session, days: int, tz_minutes: int, viewer: User) -> dict:
     now = utcnow()
     since = now - timedelta(days=days) if days else None
@@ -115,6 +148,8 @@ def overview(db: Session, days: int, tz_minutes: int, viewer: User) -> dict:
         ratings = [s.rating for s in surveys if s.handled_by == agent.id]
         q = Counter(sla.state(workflows.get(t.id)) for t in mine_open if workflows.get(t.id) is not None)
         rows.append({
+            "median_reply_min": round(statistics.median(resp), 1) if resp else None,
+            "reply_samples": len(resp),
             "agent_id": agent.id, "name": agent.name, "open_now": len(mine_open),
             "at_risk_now": q["at_risk"], "breached_now": q["breached"], "resolved": len(done),
             "avg_first_response_min": round(statistics.mean(resp), 1) if resp else None,
@@ -124,6 +159,7 @@ def overview(db: Session, days: int, tz_minutes: int, viewer: User) -> dict:
     ratings_all = [s.rating for s in surveys]
     duplicates = sum(1 for e in db.scalars(select(TicketEmbedding)) if e.ticket_id in ids and e.duplicate_of_id is not None)
     return {
+        "review": review_lists(tickets, decisions, workflows, surveys, open_now, now),
         "period_days": days, "generated_at": now.isoformat(),
         "totals": {
             "tickets": len(tickets),

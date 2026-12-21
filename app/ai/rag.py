@@ -127,8 +127,11 @@ def _duplicate_charge_followup(feedback: str, article: str) -> str:
 
 
 def draft_reply(db: Session, subject: str, description: str, *, for_agent: bool = False,
-                feedback: str | None = None, previous: str | None = None) -> Draft:
+                feedback: str | None = None, previous: str | None = None,
+                earlier_updates: str = "") -> Draft:
     start = time.time()
+    if for_agent and earlier_updates:
+        description = f"{description[:520]}\nEarlier customer updates: {earlier_updates}"
     query = f"{subject.strip()}. {description.strip()}"
     if for_agent and feedback:
         query = f"{subject.strip()}. {feedback}\n{description.strip()}"
@@ -149,7 +152,17 @@ def draft_reply(db: Session, subject: str, description: str, *, for_agent: bool 
         relevant = relevant[:1]
     draft.sources = [{"id": a.id, "title": a.title, "score": round(s, 4)} for a, s in relevant]
     if for_agent and feedback is not None:
-        billing = _duplicate_charge_followup(feedback, article.content)
+        # Carry completed charges forward only for a simple request for review.
+        # A correction or new transaction status must take precedence.
+        details = feedback
+        if earlier_updates and re.fullmatch(
+            r"(?:please )?(?:investigate|review|check|can you investigate|am i eligible for)"
+            r"[\w ,'-]*\b(?:refund|duplicate payment|duplicate charge)\b[?.! ]*",
+            " ".join(feedback.split()), re.I,
+        ) and not re.search(r"\b(?:not|pending|reversed|failed|incorrect|wrong|instead|cancelled|correction|only one)\b",
+                            feedback, re.I):
+            details = earlier_updates + "\n" + feedback
+        billing = _duplicate_charge_followup(details, article.content)
         if billing:
             draft.text = f"{billing} [KB-{article.id}]"
             draft.cited_ids = [article.id]
@@ -200,7 +213,7 @@ def draft_reply(db: Session, subject: str, description: str, *, for_agent: bool 
         normalized = " ".join(raw.casefold().split())
         original = " ".join(feedback.casefold().split())
         echo = re.search(r"\b(?:customer feedback|previous answer|customer ticket)\s*:", normalized)
-        asks_again = _order_refs(feedback) and re.search(
+        asks_again = _order_refs(earlier_updates + "\n" + feedback) and re.search(
             r"\b(?:provide|reply|send|share|give|confirm)\b[^.!?]{0,80}\border (?:reference|number|id)\b",
             normalized,
         )

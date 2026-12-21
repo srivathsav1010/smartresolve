@@ -9,7 +9,7 @@ from app.ai.duplicates import check_and_store, similar_to_ticket
 from app.ai.triage import triage_ticket
 from app.database import get_db
 from app.deps import get_current_user, log_action, require_roles
-from app.models import ROLE_ADMIN, ROLE_AGENT, ROLE_CUSTOMER, Ticket, TicketEmbedding, TicketWorkflow, User
+from app.models import ROLE_ADMIN, ROLE_AGENT, ROLE_CUSTOMER, Ticket, TicketEmbedding, TicketTag, TicketWorkflow, User
 from app.schemas import SimilarOut, TicketIn, TicketOut
 from app.services import pipeline, sla
 
@@ -26,7 +26,10 @@ def serialize(tickets: list[Ticket], user: User, db: Session) -> list[TicketOut]
             records[rec.ticket_id] = rec
     staff = user.role in (ROLE_AGENT, ROLE_ADMIN)
     workflows, names = {}, {}
+    tags = {}
     if staff and ids:
+        for row in db.scalars(select(TicketTag).where(TicketTag.ticket_id.in_(ids)).order_by(TicketTag.tag)):
+            tags.setdefault(row.ticket_id, []).append(row.tag)
         for wf in db.scalars(select(TicketWorkflow).where(TicketWorkflow.ticket_id.in_(ids))):
             workflows[wf.ticket_id] = wf
         agent_ids = {t.assigned_agent_id for t in tickets if t.assigned_agent_id}
@@ -35,6 +38,7 @@ def serialize(tickets: list[Ticket], user: User, db: Session) -> list[TicketOut]
     out = []
     for t in tickets:
         item = TicketOut.model_validate(t)
+        item.tags = tags.get(t.id, [])
         if not staff:
             item.assigned_agent_id = None  # staff-only
         rec = records.get(t.id)

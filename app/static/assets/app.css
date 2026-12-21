@@ -923,3 +923,28 @@ body:has(.portal) {
 @media (prefers-reduced-motion: no-preference) {
   .updates section,.ticket-compare section { animation: appear .18s ease-out; }
 }
+
+/* Local staff workspace and operational reviews */
+.staff-work { margin-bottom: 16px; background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r); }
+.staff-work summary, .review-list summary { cursor: pointer; padding: 12px; color: var(--brand); font-size: 14px; font-weight: 650; }
+.staff-work[open] > summary { background: var(--brand-tint); border-radius: var(--r) var(--r) 0 0; }
+.staff-body { padding: 16px; overflow-wrap: anywhere; }
+.staff-body h3 { font-size: 15px; margin: 18px 0 8px; }
+.staff-body .brief > div,.private-notes > div { margin-top: 10px; border-left: 3px solid var(--accent); padding: 6px 10px; font-size: 14px; }
+.staff-body .tag { max-width: 100%; white-space: normal; }
+.staff-body .tag a { min-width: 0; }
+.staff-body .icon-btn { width: 26px; height: 26px; flex-shrink: 0; }
+.staff-form { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.staff-form .input { min-width: 0; }
+.staff-form:has(textarea) { flex-direction: column; align-items: end; }
+.private-notes { max-height: 300px; overflow-y: auto; }
+.private-notes p { white-space: pre-wrap; }
+.staff-body [role=status]:not(:empty) { margin-top: 10px; color: var(--brand); font-weight: 600; }
+.review-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,270px),1fr)); gap: 14px; margin-top: 14px; }
+.review-card { min-width: 0; padding: 18px; border: 1px solid var(--rule); border-radius: var(--r-lg); background: var(--panel); box-shadow: var(--lift); }
+.review-card h3 { display: flex; justify-content: space-between; margin-bottom: 8px; }
+.review-list { margin-top: 12px; max-height: 270px; overflow-y: auto; }
+.review-list a,.review-list details { display: block; border-top: 1px dashed var(--rule); overflow-wrap: anywhere; }
+.review-list a { font-size: 14px; padding: 10px 6px; text-decoration: none; outline-offset: -2px; }
+.review-list a:hover,.review-list summary:hover { background: var(--brand-tint); }
+.review-list span { display: block; }

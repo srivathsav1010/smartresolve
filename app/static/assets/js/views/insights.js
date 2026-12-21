@@ -85,6 +85,25 @@ function lineChart(box, width, days) {
   box.appendChild(wrap); tableView(box, "trend", ["Date", "Created", "Resolved"], days.map((d) => [d.date, d.created, d.resolved]));
 }
 
+function reviewPanel(review) {
+  const card = (title, help, rows) => h("section", { class: "review-card" },
+    h("h3", title, h("span", { class: "tag" }, String(rows.length))),
+    h("p", { class: "small muted" }, help),
+    h("div", { class: "review-list" }, rows.length ? rows : h("p", { class: "small" }, "No matching tickets.")));
+  const link = (t, reason) => h("a", { href: "#/queue/" + t.id },
+    h("b", "#" + t.id + " " + t.subject), reason ? h("span", { class: "small muted" }, reason) : null);
+  const deadlines = review.deadlines.map(t => link(t, t.state === "breached"
+    ? Math.ceil(Math.abs(t.minutes_left)) + " min overdue" : Math.ceil(t.minutes_left) + " min left"));
+  const topics = review.coverage.map(group => h("details", {},
+    h("summary", group.topic + " (" + group.count + ")"), group.samples.map(t => link(t))));
+  return h("section", { class: "section" }, h("h2", "Tickets to review"),
+    h("div", { class: "review-grid" },
+      card("First replies", "Live across the team. Overdue and approaching deadlines, earliest first.", deadlines),
+      card("AI follow-up", "Selected period. Reopened or rated 1–2. Review the answer before drawing conclusions.",
+        review.quality.map(t => link(t, t.reason))),
+      card("Article coverage", "Selected period. Topics with at least two missing or unsupported drafts. Expand for recent examples.", topics)));
+}
+
 export async function insightsView({ root }) {
   const me = session.me, admin = me.role === "admin";
   const period = h("select", { class: "select", style: { width: "auto" }, "aria-label": "Period" }, ...[["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["0", "All time"]].map(([v, l]) => h("option", { value: v, selected: v === "30" }, l)));
@@ -120,6 +139,7 @@ export async function insightsView({ root }) {
           fig("initially answered by AI (" + auto_resolved + " of " + tickets + " tickets)", pct(tickets ? auto_resolved / tickets : null)),
           fig("reopened by customers (" + reopened_after_ai_answer + " of " + auto_resolved + " AI answers)", pct(d.gate.ai_answer_rejected_rate)),
           fig("still resolved by AI (" + answered_by_ai + " of " + tickets + " tickets)", pct(tickets ? answered_by_ai / tickets : null)))));
+      if (d.review) out.appendChild(reviewPanel(d.review));
       const trend = chartBox("Tickets created and resolved per day", "Days follow your own time zone. Resolved means answered by the AI or closed by an agent.");
       out.appendChild(h("section", { class: "section" }, trend));
       requestAnimationFrame(() => lineChart(trend, trend.clientWidth, d.per_day));
@@ -137,9 +157,9 @@ export async function insightsView({ root }) {
       g.append(c1, c2, c3, c4, c5, c6, c7); out.appendChild(h("section", { class: "section" }, g));
       if (admin) {
         const mostResolved = Math.max(1, ...d.agents.map(agent => agent.resolved));
-        const rows = d.agents.map((r) => [r.name, r.open_now, r.at_risk_now, r.breached_now, r.resolved, minsText(r.avg_first_response_min), r.csat_average === null ? "none yet" : r.csat_average + " (" + r.csat_responses + ")"]);
+        const rows = d.agents.map((r) => [r.name, r.open_now, r.at_risk_now, r.breached_now, r.resolved, minsText(r.avg_first_response_min), minsText(r.median_reply_min) + " (" + r.reply_samples + ")", r.csat_average === null ? "none yet" : r.csat_average + " (" + r.csat_responses + ")"]);
         out.appendChild(h("section", { class: "section" }, h("h2", "Agents"), h("p", { class: "sub" }, "Open and past-deadline counts are live. The rest cover the period."),
-          h("div", { class: "tbl-wrap" }, h("table", { class: "tbl" }, h("thead", {}, h("tr", ["Agent", "Open now", "Near deadline", "Past deadline", "Resolved", "Average first reply", "Satisfaction"].map((x) => h("th", x)))), h("tbody", rows.map((r) => h("tr", r.map((c, i) => i === 4 ?
+          h("div", { class: "tbl-wrap" }, h("table", { class: "tbl" }, h("thead", {}, h("tr", ["Agent", "Open now", "Near deadline", "Past deadline", "Resolved", "Average first reply", "Median (replies)", "Satisfaction"].map((x) => h("th", x)))), h("tbody", rows.map((r) => h("tr", r.map((c, i) => i === 4 ?
             h("td", {}, h("span", { class: "resolved-volume", style: { backgroundSize: (c / mostResolved * 100) + "% 4px" },
               title: "Resolved tickets in this period, relative to the team maximum" }, String(c))) :
             h("td", String(c))))))))));

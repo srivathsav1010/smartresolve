@@ -87,14 +87,25 @@ def create_draft(
             ((TicketMessage.author_type == "system") & TicketMessage.text.startswith(REOPEN_NOTE)),
         ).order_by(TicketMessage.id.desc()).limit(1))
         previous = feedback = None
+        context = ""
         if latest is not None:
             feedback = latest.text if latest.author_type == "customer" else latest.reopen_reason
-            previous = db.scalar(select(TicketMessage.text).where(
+            prior = db.scalar(select(TicketMessage).where(
                 TicketMessage.ticket_id == ticket_id, TicketMessage.id < latest.id,
                 TicketMessage.author_type.in_(("agent", "ai")),
             ).order_by(TicketMessage.id.desc()).limit(1))
+            previous = prior.text if prior else None
+            # Preserve consecutive updates since the last support reply. Never read staff notes.
+            updates = db.scalars(select(TicketMessage).where(
+                TicketMessage.ticket_id == ticket_id,
+                TicketMessage.id > (prior.id if prior else 0), TicketMessage.id < latest.id,
+                (TicketMessage.author_type == "customer") |
+                ((TicketMessage.author_type == "system") & TicketMessage.text.startswith(REOPEN_NOTE)),
+            ).order_by(TicketMessage.id.desc()).limit(2))
+            earlier = [m.text if m.author_type == "customer" else m.reopen_reason for m in updates]
+            context = "\n".join(x[:300] for x in reversed(earlier) if x)
         result = draft_reply(db, ticket.subject, ticket.description, for_agent=True,
-                             feedback=feedback, previous=previous)
+                             feedback=feedback, previous=previous, earlier_updates=context)
         if previous and result.text and _reply_words(previous) == _reply_words(result.text):
             result.no_answer = True
             result.text = ""
