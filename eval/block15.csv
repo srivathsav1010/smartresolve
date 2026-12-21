@@ -1,0 +1,28 @@
+id,task,text,other,expected
+D01,compatible,Charged twice for order ID AB-302,Duplicate charge on order #AB-302,yes
+D02,compatible,Duplicate payment for order REF-301,Duplicate payment for order REF-302,no
+D03,compatible,Delivery to the Moon,Delivery to Mars,no
+D04,compatible,Shipping to Japan,Delivery to Japan,yes
+D05,compatible,Please cancel my subscription,Please change my email address,no
+D06,compatible,Charged twice for order 704,Charged twice for order 704 and please refund me,yes
+D07,compatible,Duplicate payment for order SR-85124,Duplicate payment for the same order,no
+D08,compatible,Duplicate payment for the same order,Duplicate payment for order SR-85888,no
+D09,compatible,Duplicate payment for the same order,Duplicate payment for the same order,yes
+M01,mood,I am very angry,Thank you for the excellent help,Improved
+M02,mood,Can you check the statement?,This is unacceptable,Worsened
+M03,mood,Check my parcel please,The tracking code is 815,Unchanged
+M04,mood,The service was good,It was not good,Worsened
+F01,theme,Your reply skipped a step,,Missing steps
+F02,theme,This is the wrong procedure,,Incorrect answer
+F03,theme,The fix failed again,,Instructions failed
+F04,theme,Please transfer me to an agent,,Requested a person
+F05,theme,,,No comment
+F06,theme,Please investigate the issue,,Other feedback
+I01,routing,Delivery to Canada,,General
+I02,routing,Please terminate my subscription,,Customer Service
+I03,routing,I was billed twice,,Billing and Payments
+I04,routing,My package is late,,Returns and Exchanges
+I05,routing,I cannot sign in,,Technical Support
+I06,routing,Charged twice and I cannot access my account,,multiple
+I07,routing,Refund my duplicate charge,,Billing and Payments
+I08,routing,I cannot sign in and need an invoice,,multiple

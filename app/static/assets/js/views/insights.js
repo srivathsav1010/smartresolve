@@ -3,7 +3,7 @@ import { h, icon, api, session, toast, minsText, pct, num, emptyState, banner, l
 const NS = "http://www.w3.org/2000/svg";
 function sv(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
 const STATUS_LABEL = { open: "Being processed", processing: "Being processed", resolved_by_ai: "Answered by the AI", escalated: "With an agent", resolved: "Resolved by an agent" };
-const REASON_LABEL = { no_draft: "No usable automatic reply", follow_up: "Follow-up needed", incomplete: "Missing information", ungrounded: "Reply not fully backed by the article", priority: "Critical priority (always a person)",
+const REASON_LABEL = { multiple_requests: "Multiple requests", no_draft: "No usable automatic reply", follow_up: "Follow-up needed", incomplete: "Missing information", ungrounded: "Reply not fully backed by the article", priority: "Critical priority (always a person)",
   ai_unavailable: "AI model not reachable", pipeline_error: "Processing error", "score below threshold": "Confidence below the threshold" };
 const SLA_LABEL = { met: ["Met on time", "var(--c-good)"], met_late: ["Met late", "var(--c-warn)"], at_risk: ["Near deadline", "var(--c-serious)"], breached: ["Past deadline", "var(--c-crit)"], running: ["On track", "var(--axis)"] };
 const openTables = new Set();
@@ -104,6 +104,25 @@ function reviewPanel(review) {
       card("Article coverage", "Selected period. Topics with at least two missing or unsupported drafts. Expand for recent examples.", topics)));
 }
 
+function feedbackPanel(data) {
+  const reasons = data.reasons.map(r => h("li", h("span", r.label), h("b", String(r.count))));
+  const rows = data.bands.map(b => h("tr", h("td", b.band), h("td", String(b.total)),
+    h("td", String(b.observed)), h("td", pct(b.confidence)), h("td", pct(b.acceptance))));
+  return h("section", { class: "section" }, h("h2", "AI answer feedback"),
+    h("p", { class: "sub" }, "Tickets created in the selected period. Reopened answers and ratings of 1 or 2 count as rejected. Confirmations and ratings of 4 or 5 count as accepted unless rejected."),
+    h("div", { class: "feedback-grid" },
+      h("section", { class: "review-card" }, h("h3", "Why customers rejected answers"),
+        h("p", { class: "small muted" }, "One estimated theme per rejected answer, based on the reopen reason or rating comment."),
+        reasons.length ? h("ul", { class: "feedback-reasons" }, reasons) : h("p", "No rejected answers recorded.")),
+      h("section", { class: "review-card" }, h("h3", "Confidence and acceptance"),
+        h("p", { class: "small" }, data.observed + " of " + data.total + " AI answers have a clear outcome. "
+          + (data.gap == null ? "Waiting for feedback." : "Weighted gap " + (data.gap * 100).toFixed(1) + " percentage points.")),
+        h("div", { class: "tbl-wrap" }, h("table", { class: "tbl" },
+          h("thead", {}, h("tr", ["Score band", "Answers", "Judged", "Mean score", "Accepted"].map(s => h("th", s)))),
+          h("tbody", rows))),
+        h("p", { class: "small muted" }, "Both percentages use judged answers only. The gap averages absolute differences by band, weighted by judged count. Customer acceptance alone cannot verify factual accuracy."))));
+}
+
 export async function insightsView({ root }) {
   const me = session.me, admin = me.role === "admin";
   const period = h("select", { class: "select", style: { width: "auto" }, "aria-label": "Period" }, ...[["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["0", "All time"]].map(([v, l]) => h("option", { value: v, selected: v === "30" }, l)));
@@ -140,6 +159,7 @@ export async function insightsView({ root }) {
           fig("reopened by customers (" + reopened_after_ai_answer + " of " + auto_resolved + " AI answers)", pct(d.gate.ai_answer_rejected_rate)),
           fig("still resolved by AI (" + answered_by_ai + " of " + tickets + " tickets)", pct(tickets ? answered_by_ai / tickets : null)))));
       if (d.review) out.appendChild(reviewPanel(d.review));
+      if (d.feedback) out.appendChild(feedbackPanel(d.feedback));
       const trend = chartBox("Tickets created and resolved per day", "Days follow your own time zone. Resolved means answered by the AI or closed by an agent.");
       out.appendChild(h("section", { class: "section" }, trend));
       requestAnimationFrame(() => lineChart(trend, trend.clientWidth, d.per_day));

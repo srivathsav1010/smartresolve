@@ -5,11 +5,11 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.ai.duplicates import check_and_store, similar_to_ticket
+from app.ai.duplicates import check_and_store, duplicate_links, similar_to_ticket
 from app.ai.triage import triage_ticket
 from app.database import get_db
 from app.deps import get_current_user, log_action, require_roles
-from app.models import ROLE_ADMIN, ROLE_AGENT, ROLE_CUSTOMER, Ticket, TicketEmbedding, TicketTag, TicketWorkflow, User
+from app.models import ROLE_ADMIN, ROLE_AGENT, ROLE_CUSTOMER, Ticket, TicketTag, TicketWorkflow, User
 from app.schemas import SimilarOut, TicketIn, TicketOut
 from app.services import pipeline, sla
 
@@ -20,11 +20,8 @@ def serialize(tickets: list[Ticket], user: User, db: Session) -> list[TicketOut]
     """Ticket output. Duplicate flags, assignments and SLA are for staff only; a customer sees his own
     tickets with status, priority and sentiment."""
     ids = [t.id for t in tickets]
-    records = {}
-    if ids:
-        for rec in db.scalars(select(TicketEmbedding).where(TicketEmbedding.ticket_id.in_(ids))):
-            records[rec.ticket_id] = rec
     staff = user.role in (ROLE_AGENT, ROLE_ADMIN)
+    links = duplicate_links(db, tickets) if staff else {}
     workflows, names = {}, {}
     tags = {}
     if staff and ids:
@@ -41,13 +38,12 @@ def serialize(tickets: list[Ticket], user: User, db: Session) -> list[TicketOut]
         item.tags = tags.get(t.id, [])
         if not staff:
             item.assigned_agent_id = None  # staff-only
-        rec = records.get(t.id)
         # Duplicate information is for staff only: it is computed across ALL customers, so showing it
         # to a customer would reveal that somebody else wrote something similar.
-        if staff and rec is not None and rec.duplicate_of_id is not None:
+        if t.id in links:
             item.possible_duplicate = True
-            item.duplicate_of_id = rec.duplicate_of_id
-            item.duplicate_score = round(rec.duplicate_score, 4)
+            item.duplicate_of_id, score = links[t.id]
+            item.duplicate_score = round(score, 4)
         wf = workflows.get(t.id)
         if staff and wf is not None:
             item.category, item.assignment_reason = wf.category, wf.assignment_reason

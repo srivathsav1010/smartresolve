@@ -153,6 +153,18 @@ def lexical_check(sentence: str, vocab: set[str]) -> tuple[float, bool]:
     return len(found) / len(words), numbers_ok
 
 
+# Similar wording can conceal a reversed policy or a changed percentage.
+_POLICY_NEGATION = re.compile(r"\b(?:cannot|can't|never|not|prohibited|forbidden|won't)\b", re.I)
+_PERCENT = re.compile(r"(?<![\d.])\d+(?:\.\d+)?\s*(?:%|percent\b)", re.I)
+
+
+def _policy_supported(sentence: str, source: str) -> bool:
+    def rates(text):
+        return {re.match(r"[\d.]+", m[0])[0] for m in _PERCENT.finditer(text)}
+    return (rates(sentence) <= rates(source)
+            and bool(_POLICY_NEGATION.search(sentence)) == bool(_POLICY_NEGATION.search(source)))
+
+
 def groundedness(reply: str, articles: list, embedder, ticket_text: str = "") -> tuple[float, list[dict]]:
     """articles: KB article objects (title, content). Returns (score 0..1, per-sentence details).
     ticket_text: the customer's own words; numbers they wrote (an order number) may be repeated in the reply."""
@@ -170,14 +182,17 @@ def groundedness(reply: str, articles: list, embedder, ticket_text: str = "") ->
     low = low_threshold(embedder, thr)
     vocab = {w for a in articles for w in content_words(f"{a.title} {a.content}")}
     number_vocab = vocab | {w for w in content_words(ticket_text) if _is_number(w)}
+    # An exact sentence wins a similarity tie with a title such as "Cannot log in".
+    exact = {unit.casefold(): idx for idx, unit in enumerate(source_sents)}
     details = []
     for sent, row in zip(reply_sents, similarities):
-        best = int(row.argmax())
+        best = exact.get(sent.casefold(), int(row.argmax()))
         b = row[best]
         periods_ok = _durations(sent) <= source_periods[best]
         containment, _ = lexical_check(sent, vocab)
         numbers_ok = all(w in number_vocab for w in content_words(sent) if _is_number(w))
-        if not numbers_ok or not periods_ok:
+        policy_ok = _policy_supported(sent, source_sents[best])
+        if not numbers_ok or not periods_ok or not policy_ok:
             supported, via = False, ""
         elif b >= thr and containment >= MIN_CONTAINMENT_SEMANTIC:
             supported, via = True, "semantic"
@@ -188,7 +203,7 @@ def groundedness(reply: str, articles: list, embedder, ticket_text: str = "") ->
         details.append({
             "sentence": sent, "best_similarity": round(float(b), 4), "supported": bool(supported),
             "word_overlap": round(containment, 2), "numbers_found": bool(numbers_ok), "via": via,
-            "durations_supported": periods_ok,
+            "durations_supported": periods_ok, "policy_supported": policy_ok,
         })
     score = sum(d["supported"] for d in details) / len(details)
     return float(score), details

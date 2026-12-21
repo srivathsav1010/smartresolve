@@ -948,3 +948,10 @@ body:has(.portal) {
 .review-list a { font-size: 14px; padding: 10px 6px; text-decoration: none; outline-offset: -2px; }
 .review-list a:hover,.review-list summary:hover { background: var(--brand-tint); }
 .review-list span { display: block; }
+.case-history details { border-top: 1px solid var(--rule); padding: 8px 0; overflow-wrap: anywhere; }
+.case-history summary { cursor: pointer; font-weight: 600; }
+.feedback-grid { display: grid; grid-template-columns: minmax(230px,1fr) minmax(0,2fr); gap: 14px; margin-top: 14px; }
+.feedback-reasons { list-style: none; margin: 12px 0 0; padding: 0; }
+.feedback-reasons li { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--rule); padding: 8px 0; }
+.feedback-grid .tbl-wrap { margin: 10px 0; }
+@media (max-width: 1150px) { .feedback-grid { grid-template-columns: minmax(0,1fr); } }

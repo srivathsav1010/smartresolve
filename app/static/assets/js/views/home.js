@@ -1,11 +1,35 @@
 import { writingCounter, ticketFan, h, icon, api, session, toast, field, timeAgo, statusTag, plural, minsText, emptyState, banner } from "../core.js";
 
+// Optional prompts run in the browser. No draft text leaves the form while typing.
+export function clarification(subject, description) {
+  const text = (subject + " " + description).toLowerCase().replace(/\s+/g, " ");
+  if (/\b(?:hacked|stolen|fraud|unauthori[sz]ed|compromised)\b/.test(text)) return "";
+  if (/\b(?:charged twice|double charge|duplicate (?:payment|charge)|billed twice)\b/.test(text)) {
+    if (!/\b(?:pending|posted|complete[d]?|settled|reversed)\b/.test(text))
+      return "Do both charges show as completed, or is one still pending?";
+  } else if (/\b(?:crash(?:es|ed|ing)?|app (?:freezes|closes))\b/.test(text)) {
+    if (!/\b(?:android|iphone|ios|windows|macos|linux|ipad)\b/.test(text))
+      return "Which device and operating system are you using?";
+  } else if (/\b(?:delivery|shipping|ship|deliver)\b/.test(text)
+             && !/\b(?:order|late|delayed|missing|to [a-z]+|from [a-z]+)\b/.test(text)) {
+    return "Which country or region are you asking about? Leave out your street address.";
+  }
+  return "";
+}
+
 export async function homeView({ root, go }) {
   const first = (session.me.name || "").split(/\s+/)[0];
   const subject = h("input", { class: "input", id: "t-subject", maxlength: 200, autocomplete: "off", placeholder: "For example: I was charged twice" });
   const desc = h("textarea", { class: "textarea text", id: "t-desc", maxlength: 5000, style: { minHeight: "150px" }, placeholder: "Tell us what happened and what you expected. Include order numbers or error messages if you have them." });
   const counter = writingCounter(desc, true).el;
-  desc.setAttribute("aria-describedby", counter.id);
+  const hint = h("div", { id: "request-hint", role: "status", class: "small muted", hidden: true });
+  desc.setAttribute("aria-describedby", counter.id + " request-hint");
+  for (const input of [subject, desc]) input.addEventListener("input", () => {
+    const question = clarification(subject.value, desc.value);
+    const text = question ? "Optional detail — " + question : "";
+    if (hint.textContent !== text) hint.textContent = text;
+    hint.hidden = !question;
+  });
   const err = h("div", { class: "err-text", id: "request-error", role: "alert", hidden: true });
   const submit = h("button", { class: "btn lg", type: "submit" }, icon("send", 17), "Send to support");
   function clearValidation() {
@@ -46,7 +70,7 @@ export async function homeView({ root, go }) {
       go("tickets/" + t.id);
     } catch (ex) { err.textContent = ex.message; err.hidden = false; submit.disabled = false; submit.removeAttribute("aria-busy"); submit.replaceChildren(icon("send", 17), "Send to support"); }
   } },
-    h("h2", icon("pencil", 18), "New request"), field("What is this about?", subject), field("What happened?", desc), counter, err,
+    h("h2", icon("pencil", 18), "New request"), field("What is this about?", subject), field("What happened?", desc), counter, hint, err,
     h("div", { class: "row between wrap", style: { marginTop: "10px" } }, h("span", { class: "muted small" }, "Leave out passwords, verification codes and full card numbers."), submit));
 
   root.replaceChildren(h("div", { class: "page support-home" },

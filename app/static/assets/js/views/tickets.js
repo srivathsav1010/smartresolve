@@ -28,6 +28,8 @@ const CITE = /\s*[\[(]\s*KB[-\s]?\d+(?:\s*[,;]\s*(?:KB[-\s]?)?\d+)*\s*[\])]/gi;
 function staffWorkspace(id, onTags) {
   const url = "/tickets/" + id + "/workspace";
   const summary = h("summary", "Staff workspace");
+  const requests = h("div");
+  const history = h("div", { class: "case-history" });
   const brief = h("div", { class: "brief" });
   const notes = h("div", { class: "private-notes" });
   const tags = h("div", { class: "row wrap" });
@@ -51,12 +53,33 @@ function staffWorkspace(id, onTags) {
   }
   const panel = h("details", { class: "staff-work" }, summary,
     h("div", { class: "staff-body" }, h("p", { class: "small muted" }, "Staff only. Excerpts come from the conversation and may be shortened."),
-      brief, notice, h("h3", "Tags"), tags, editor("tag", "Add tag", "e.g. billing review"),
+      requests, brief, history, notice, h("h3", "Tags"), tags, editor("tag", "Add tag", "e.g. billing review"),
       h("h3", "Related tickets"), links, editor("link", "Link ticket", "Same customer, e.g. #52"),
       h("h3", "Private notes"), editor("note", "Save note", "Visible to staff only. Leave out sensitive details."), notes));
   function show(data) {
     summary.textContent = "Staff workspace · " + plural(data.notes.length, "note") + " · " + plural(data.links.length, "link");
+    const labels = data.requests?.labels || [];
+    requests.hidden = !labels.length;
+    requests.replaceChildren(h("h3", "Original request topics"),
+      h("div", { class: "row wrap" }, labels.map(label => h("span", { class: "tag" }, label))),
+      data.requests?.multiple ? h("p", { class: "small" }, "Check each request before resolving this ticket.") : "");
     brief.replaceChildren(...data.brief.map(item => h("div", {}, h("b", item.label), h("p", item.text))));
+    const mood = data.sentiment_path;
+    const examples = data.resolutions || [];
+    history.replaceChildren();
+    if (mood) history.append(h("h3", "Customer mood"),
+      h("div", { class: "row wrap" }, h("b", mood.direction),
+        mood.labels.map((label, index) => h("span", { class: "tag" }, (index ? "+" + index : "Start") + " " + label))),
+      h("p", { class: "small muted" }, "Word-based estimate from the opening request and customer updates. Priority stays unchanged."));
+    history.append(h("h3", "Past resolutions"),
+      h("p", { class: "small muted" }, examples.length
+        ? "Similar cases for this customer. Check the original before using any advice."
+        : "No close agent resolutions for this customer."));
+    for (const item of examples) {
+      history.append(h("details", {}, h("summary", "Ticket #" + item.id + " · " + scorePercent(item.score)
+        + " match · " + (item.rating ? item.rating + "/5" : "Unrated")),
+        h("p", item.reply), h("a", { href: "#/queue/" + item.id, target: "_blank", rel: "noopener" }, "Open case in a new tab")));
+    }
     tags.replaceChildren(...data.tags.map(tag => h("span", { class: "tag" }, tag, remove("untag", tag, "Remove " + tag))));
     links.replaceChildren(...data.links.map(t => h("span", { class: "tag" },
       h("a", { href: "#/queue/" + t.id, title: t.subject }, "#" + t.id + " " + t.subject),

@@ -26,6 +26,7 @@ globalThis.document = {
   createTextNode: text => text, addEventListener() {}, removeEventListener() {},
 };
 globalThis.requestAnimationFrame = () => {};
+const { clarification } = await import("../app/static/assets/js/views/home.js");
 const { session, scorePercent, api } = await import("../app/static/assets/js/core.js");
 
 test("workspace check can read the authenticated role before persisting a session", async () => {
@@ -167,4 +168,14 @@ test("audit summaries support JSON, older entries and unknown formats", () => {
   assert.equal(summary("tickets_exported", "days=0"), "All time");
   assert.equal(summary("ticket_created", "ticket_id=50"), "Ticket #50");
   assert.equal(summary("unknown", "older note"), "older note");
+});
+
+test("optional prompts stop after details are provided and skip urgent requests", () => {
+  assert.match(clarification("Charged twice", ""), /pending/);
+  assert.equal(clarification("Duplicate payment", "Both completed"), "");
+  assert.equal(clarification("Charged twice", "Account hacked"), "");
+  assert.match(clarification("App crashes", ""), /device/);
+  assert.equal(clarification("App crashes", "Android"), "");
+  assert.match(clarification("Shipping fees", ""), /region/);
+  assert.equal(clarification("Delivery to Mars", ""), "");
 });

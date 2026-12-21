@@ -97,6 +97,7 @@ def decide(
     possible_duplicate: bool = False,
     reply: str = "",
     primary_article: str = "",
+    multiple_requests: bool = False,
 ) -> GateDecision:
     ref = RETRIEVAL_REFERENCE_HASHING if embedder_kind == "hashing" else RETRIEVAL_REFERENCE_EMBEDDING
     retrieval = clamp01((top_score or 0.0) / ref)
@@ -122,6 +123,9 @@ def decide(
     if clamp01(grounding) < GATE_MIN_GROUNDING:
         return GateDecision(ESCALATE, score, thr, "ungrounded",
                             f"Only {clamp01(grounding):.0%} of the reply is supported by the knowledge base.", signals)
+    if multiple_requests:
+        return GateDecision(ESCALATE, score, thr, "multiple_requests",
+                            "Several requests need review before this ticket can be closed.", signals)
     review = review_reason(reply, primary_article)
     if review:
         override, reason = review

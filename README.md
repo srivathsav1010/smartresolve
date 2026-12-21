@@ -18,7 +18,7 @@ These examples illustrate the routing policy. Actual responses depend on the ins
 
 ## Staff workspace and review tools
 
-Open a ticket in **Queue** and expand **Staff workspace**. The brief shows short excerpts from the original request, latest customer update and most recent reply. Read the thread for full context. Agent drafts can use up to two earlier customer updates since the last answer alongside the newest feedback.
+Open a ticket in **Queue** and expand **Staff workspace**. The brief shows short excerpts from the original request, latest customer update and most recent reply. Read the thread for full context. Agent drafts can use up to six earlier customer updates since the last answer alongside the newest feedback.
 
 - Agents and admins can read internal notes. Only the assigned agent or an admin can add notes or change tags and links. Keep sensitive information out of notes. They stay outside the customer conversation and draft prompts.
 - Add a tag such as `billing review` and search for it in the queue. Existing queue filters still apply.
@@ -27,6 +27,23 @@ Open a ticket in **Queue** and expand **Staff workspace**. The brief shows short
 Open **Insights** to review first replies approaching or past their deadlines across the team. The period filter applies to reopened or poorly rated AI answers and recurring topics with missing or unsupported drafts. A topic appears after two such cases. These lists flag tickets for human review. The agent table shows median first reply time alongside the sample size.
 
 These tools use the local database. Restart the app after updating to create the additional tables. The brief and review lists work without a language model.
+
+## Request triage and clarification
+
+The customer form suggests optional details for duplicate charges, app crashes and delivery enquiries. These prompts run in the browser without sending partial text or delaying submission.
+
+The staff workspace labels the original request using English phrase rules. For example, a duplicate charge, a login problem and a subscription cancellation appear as three topics for one ticket. The system keeps a single owner and sends recognized multi-request tickets for human review. A refund request for the same duplicate payment counts as one issue. Unrecognized requests retain article-based routing.
+
+Explicit destination enquiries route to General. Late or missing orders can still go to Returns and Exchanges. Routing applies to new assignments and leaves existing ticket history unchanged. The labels are suggestions, and the rules can miss paraphrases.
+
+The assistant checks for explicit order-reference corrections in recent customer updates. Automated answer checks compare policy negations and percentages with the closest source sentence. These checks cannot establish that a refund or cancellation occurred.
+
+## Reviewing support quality locally
+
+- In **Queue**, expand **Staff workspace** to compare the customer's opening mood with later messages and inspect up to three past resolutions. Examples come from the same customer's similar agent-resolved tickets with a rating of 4 or 5 or no rating. Review the excerpt before reusing any advice.
+- **Possible duplicate** is a suggestion. If either ticket mentions a recognized order reference, both must have the same references. Conflicting destinations or issue types also rule out a match. The queue and Insights filter older flags using these rules. Similar tickets remain visible for context and the audit history stays intact.
+- In **Insights**, use **AI answer feedback** to explore rejection themes and compare confidence with observed acceptance. A reopen or a rating of 1 or 2 counts as rejection. Otherwise, explicit confirmation or a rating of 4 or 5 counts as acceptance. Unjudged answers are excluded from the gap. Check the sample size before interpreting it.
+- Mood and feedback are local indicators. They do not change priority, retrain the model or adjust the automatic answer threshold.
 
 ## Architecture
 
@@ -124,6 +141,7 @@ Run these commands in a second PowerShell window from the project root. The dash
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q tests
 node --test tests/dashboard.test.mjs
+.\.venv\Scripts\python.exe -m app.eval.block15
 .\.venv\Scripts\python.exe -m app.eval.run --csv eval/block10_final.csv --out data/eval/block10_final
 ```
 
