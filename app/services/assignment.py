@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import config
+from app.ai.intents import analyze
 from app.deps import log_action
 from app.kb import store
 from app.models import (
@@ -54,7 +55,11 @@ def skills_of(profile: AgentProfile | None) -> list[str]:
 
 
 def categorize(db: Session, ticket: Ticket) -> tuple[str, float | None]:
-    """The category of the best-matching knowledge-base article, or General if nothing is close."""
+    """Use explicit requests first, then fall back to the closest KB article."""
+    category = analyze(ticket.subject, ticket.description)["category"]
+    if category:
+        # No retrieval score for rule-based routing.
+        return category, None
     from app.ai.rag import min_score
 
     try:

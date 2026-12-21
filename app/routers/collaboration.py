@@ -9,7 +9,9 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.ai.intents import analyze
 from app.database import get_db
+from app.services.learning import resolution_examples, sentiment_path
 from app.deps import log_action, require_roles
 from app.models import (
     ROLE_ADMIN, ROLE_AGENT, RelatedTicket, StaffNote, Ticket, TicketMessage, TicketTag, User,
@@ -55,6 +57,10 @@ def workspace(ticket_id: int, user: User = Depends(staff), db: Session = Depends
     ticket = ticket_for_staff(db, ticket_id, user)
     messages = db.scalars(select(TicketMessage).where(TicketMessage.ticket_id == ticket_id)
                           .order_by(TicketMessage.id))
+    messages = list(messages)
+    examples = resolution_examples(db, ticket)
+    for item in examples:
+        item["reply"] = excerpt(item["reply"])
     notes = db.execute(select(StaffNote, User.name).join(User, User.id == StaffNote.author_id)
                        .where(StaffNote.ticket_id == ticket_id).order_by(StaffNote.id.desc()))
     pairs = db.scalars(select(RelatedTicket).where(or_(RelatedTicket.left_id == ticket_id,
@@ -64,6 +70,9 @@ def workspace(ticket_id: int, user: User = Depends(staff), db: Session = Depends
                          .order_by(Ticket.id))
     return {
         "brief": brief(ticket, messages),
+        "sentiment_path": sentiment_path(ticket, messages),
+        "resolutions": examples,
+        "requests": analyze(ticket.subject, ticket.description),
         "notes": [{"author": name, "text": note.text, "created_at": note.created_at} for note, name in notes],
         "tags": list(db.scalars(select(TicketTag.tag).where(TicketTag.ticket_id == ticket_id).order_by(TicketTag.tag))),
         "links": [{"id": t.id, "subject": t.subject} for t in related],

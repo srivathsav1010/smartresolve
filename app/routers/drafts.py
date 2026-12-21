@@ -101,9 +101,9 @@ def create_draft(
                 TicketMessage.id > (prior.id if prior else 0), TicketMessage.id < latest.id,
                 (TicketMessage.author_type == "customer") |
                 ((TicketMessage.author_type == "system") & TicketMessage.text.startswith(REOPEN_NOTE)),
-            ).order_by(TicketMessage.id.desc()).limit(2))
+            ).order_by(TicketMessage.id.desc()).limit(6))
             earlier = [m.text if m.author_type == "customer" else m.reopen_reason for m in updates]
-            context = "\n".join(x[:300] for x in reversed(earlier) if x)
+            context = "\n".join(x[:250] for x in reversed(earlier) if x)
         result = draft_reply(db, ticket.subject, ticket.description, for_agent=True,
                              feedback=feedback, previous=previous, earlier_updates=context)
         if previous and result.text and _reply_words(previous) == _reply_words(result.text):

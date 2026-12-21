@@ -11,6 +11,7 @@ from datetime import timedelta
 from sqlalchemy import select, update
 
 from app import config, database
+from app.ai.intents import analyze
 from app.ai import gate
 from app.ai.embeddings import get_embedder
 from app.ai.grounding import groundedness
@@ -18,7 +19,8 @@ from app.ai.llm import LLMUnavailable
 from app.ai.rag import draft_reply
 from app.ai.triage import triage_ticket
 from app.deps import log_action
-from app.models import HUMAN_NOTE, GateDecision, ReplyDraft, Ticket, TicketEmbedding, TicketMessage, utcnow
+from app.ai.duplicates import duplicate_links
+from app.models import HUMAN_NOTE, GateDecision, ReplyDraft, Ticket, TicketMessage, utcnow
 
 logger = logging.getLogger(__name__)
 CLOSE_SESSION = True  # tests keep their shared session open
@@ -134,8 +136,7 @@ def _process(db, ticket_id: int) -> None:
     if ticket.priority is None:  # triage failed when the ticket was created: keep the result now
         ticket.priority, ticket.sentiment = triage.final_priority, ticket.sentiment or triage.sentiment
         db.commit()
-    emb = db.get(TicketEmbedding, ticket.id)
-    duplicate = bool(emb and emb.duplicate_of_id is not None)
+    duplicate = bool(duplicate_links(db, [ticket]))
 
     draft, draft_row, grounding_score, details = None, None, 0.0, []
     try:
@@ -173,6 +174,7 @@ def _process(db, ticket_id: int) -> None:
         sentiment=triage.raw_sentiment, sentiment_confidence=triage.raw_sentiment_confidence,
         grounding=grounding_score, has_draft=bool(draft.text and not draft.no_answer),
         draft_reason=draft.reason, possible_duplicate=duplicate,
+        multiple_requests=analyze(ticket.subject, ticket.description)["multiple"],
         reply=draft.text, primary_article=articles[0].content if articles else "",
     )
     d.signals["sentence_support"] = details

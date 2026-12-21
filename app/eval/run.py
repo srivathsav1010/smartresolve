@@ -20,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
+from app.ai.intents import analyze
 from app.ai.labels import PRIORITIES, SENTIMENTS
 from app.eval import metrics as M
 
@@ -193,6 +194,7 @@ def eval_gate(rows, limit, kb_path):
         d = gate.decide(top_score=draft.top_score, embedder_kind=emb.kind, priority_confidence=tri.priority_confidence,
                         final_priority=tri.final_priority, sentiment=tri.raw_sentiment, sentiment_confidence=tri.raw_sentiment_confidence,
                         grounding=g, has_draft=bool(draft.text and not draft.no_answer), draft_reason=draft.reason,
+                        multiple_requests=analyze(r["subject"], r["description"])["multiple"],
                         reply=draft.text, primary_article=arts[0].content if arts else "")
         out.append({"id": r["id"], "subject": r["subject"], "expect": r["gate_expect"], "decision": d.decision,
                     "override": d.override, "score": round(d.score, 3), "grounding": round(g, 3), "priority": tri.final_priority,

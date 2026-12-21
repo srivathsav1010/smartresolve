@@ -7,10 +7,12 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.ai.duplicates import duplicate_links
 from app.models import (
-    ROLE_AGENT, CsatSurvey, GateDecision, Ticket, TicketEmbedding, TicketMessage, TicketWorkflow, User, utcnow,
+    ROLE_AGENT, CsatSurvey, GateDecision, Ticket, TicketMessage, TicketWorkflow, User, utcnow,
 )
 from app.services import sla
+from app.services.learning import feedback_report
 from app.services.assignment import STATUS_ESCALATED, aware
 
 RESOLVED = ("resolved", "resolved_by_ai")
@@ -157,8 +159,9 @@ def overview(db: Session, days: int, tz_minutes: int, viewer: User) -> dict:
         })
 
     ratings_all = [s.rating for s in surveys]
-    duplicates = sum(1 for e in db.scalars(select(TicketEmbedding)) if e.ticket_id in ids and e.duplicate_of_id is not None)
+    duplicates = len(duplicate_links(db, tickets))
     return {
+        "feedback": feedback_report(db, auto, surveys),
         "review": review_lists(tickets, decisions, workflows, surveys, open_now, now),
         "period_days": days, "generated_at": now.isoformat(),
         "totals": {

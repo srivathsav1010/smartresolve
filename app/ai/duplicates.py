@@ -1,11 +1,12 @@
 """Duplicate / similar ticket detection.
 
 A new ticket is embedded and compared (cosine similarity) with the stored tickets that were
-embedded by the same engine. If the best match scores at or above the threshold, the ticket is
+embedded by the same engine. If the best compatible match scores at or above the threshold, the ticket is
 flagged as a possible duplicate of that ticket. Nothing is closed or merged automatically: the
 flag is a hint for the agent, and every flag is written to the audit log.
 """
 import os
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -13,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.embeddings import get_embedder
+from app.ai.intents import analyze
 from app.config import DUPLICATE_THRESHOLD_EMBEDDING, DUPLICATE_THRESHOLD_HASHING
 from app.models import Ticket, TicketEmbedding
 
@@ -81,14 +83,60 @@ def top_matches(
     return [(ids[i], float(scores[i])) for i in order]
 
 
+# Distinct references and destinations are stronger evidence than similar wording.
+_REF = re.compile(r"\border\b\s*(?:(?:id|number|reference|ref|no\.?)(?=\s|[:#])\s*)?(?:is\s+)?[:#-]?\s*"
+                  r"(?=[a-z0-9-]*\d)([a-z0-9][a-z0-9-]{1,39})\b", re.I)
+_DEST = re.compile(r"\b(?:ship(?:ping)?|deliver(?:y)?)\s+(?:products?\s+)?to\s+(?:the\s+)?([a-z]+)\b", re.I)
+
+
+def signature(subject, description):
+    text = ticket_text(subject, description).casefold()
+    labels = set(analyze(subject, description)["labels"]) - {"Complaint"}
+    return set(_REF.findall(text)), set(_DEST.findall(text)), labels
+
+
+def compatible(left, right):
+    # A missing reference cannot corroborate a specific order in either direction.
+    return left[0] == right[0] and all(
+        not a or not b or a == b for a, b in zip(left[1:], right[1:])
+    )
+
+
+def duplicate_links(db: Session, tickets: list[Ticket]) -> dict[int, tuple[int, float]]:
+    """Filter older stored flags against current rules without rewriting audit history."""
+    current = {t.id: t for t in tickets}
+    if not current:
+        return {}
+    stmt = (
+        select(TicketEmbedding.ticket_id, TicketEmbedding.duplicate_score, Ticket)
+        .select_from(TicketEmbedding).join(Ticket, Ticket.id == TicketEmbedding.duplicate_of_id)
+        .where(TicketEmbedding.ticket_id.in_(current))
+    )
+    links = {}
+    for tid, score, other in db.execute(stmt):
+        ticket = current[tid]
+        if compatible(signature(ticket.subject, ticket.description), signature(other.subject, other.description)):
+            links[tid] = (other.id, score)
+    return links
+
+
 def check_and_store(db: Session, ticket: Ticket) -> DuplicateResult:
     """Embed the ticket, look for a near-identical earlier ticket, store vector + verdict."""
     embedder = get_embedder()
     vector = embedder.encode([ticket_text(ticket.subject, ticket.description)])[0]
     threshold = threshold_for(embedder)
-    matches = top_matches(db, vector, embedder.name, exclude_id=ticket.id, limit=1, before_id=ticket.id)
-    best_id, best_score = matches[0] if matches else (None, None)
-    is_dup = best_score is not None and best_score >= threshold
+    matches = top_matches(db, vector, embedder.name, exclude_id=ticket.id, limit=50, before_id=ticket.id)
+    candidates = [tid for tid, score in matches if score >= threshold]
+    best_id, best_score = None, matches[0][1] if matches else None
+    if candidates:
+        current = signature(ticket.subject, ticket.description)
+        by_id = {t.id: t for t in db.scalars(select(Ticket).where(Ticket.id.in_(candidates)))}
+        for tid, score in matches:
+            other = by_id.get(tid)
+            if other and compatible(current, signature(other.subject, other.description)):
+                best_id, best_score = tid, score
+                break
+    is_dup = best_id is not None
     record = db.get(TicketEmbedding, ticket.id)
     if record is None:
         record = TicketEmbedding(ticket_id=ticket.id)
