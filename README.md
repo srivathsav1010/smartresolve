@@ -16,6 +16,18 @@ SmartResolve helps a support team decide which requests need a person. It retrie
 
 These examples illustrate the routing policy. Actual responses depend on the installed models and available articles.
 
+## Staff workspace and review tools
+
+Open a ticket in **Queue** and expand **Staff workspace**. The brief shows short excerpts from the original request, latest customer update and most recent reply. Read the thread for full context. Agent drafts can use up to two earlier customer updates since the last answer alongside the newest feedback.
+
+- Agents and admins can read internal notes. Only the assigned agent or an admin can add notes or change tags and links. Keep sensitive information out of notes. They stay outside the customer conversation and draft prompts.
+- Add a tag such as `billing review` and search for it in the queue. Existing queue filters still apply.
+- Link two tickets from the same customer. Agents must own both tickets. The link appears on both sides and can be removed without changing either conversation.
+
+Open **Insights** to review first replies approaching or past their deadlines across the team. The period filter applies to reopened or poorly rated AI answers and recurring topics with missing or unsupported drafts. A topic appears after two such cases. These lists flag tickets for human review. The agent table shows median first reply time alongside the sample size.
+
+These tools use the local database. Restart the app after updating to create the additional tables. The brief and review lists work without a language model.
+
 ## Architecture
 
 A single FastAPI application serves the browser interface and API. The ticket pipeline runs locally, with Ollama providing optional text generation.

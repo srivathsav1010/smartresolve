@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.database import init_db
-from app.routers import admin, analytics, auth, drafts, engage, gate, kb, tickets, triage, workflow
+from app.routers import collaboration, admin, analytics, auth, drafts, engage, gate, kb, tickets, triage, workflow
 
 
 @asynccontextmanager
@@ -51,6 +51,7 @@ app = FastAPI(title="SmartResolve", version="1.0.0", lifespan=lifespan)
 
 app.include_router(auth.router)
 app.include_router(tickets.router)
+app.include_router(collaboration.router)
 app.include_router(drafts.router)
 app.include_router(kb.router)
 app.include_router(gate.router)

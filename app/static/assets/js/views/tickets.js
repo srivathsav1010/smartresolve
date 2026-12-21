@@ -24,11 +24,86 @@ const CITE = /\s*[\[(]\s*KB[-\s]?\d+(?:\s*[,;]\s*(?:KB[-\s]?)?\d+)*\s*[\])]/gi;
    One ticket: conversation, facts, assistant decision, reply box.
    Used by the staff desk (beside the queue) and by the customer ticket page.
    ===================================================================== */
+// Keep private inputs outside the customer thread and the public reply form.
+function staffWorkspace(id, onTags) {
+  const url = "/tickets/" + id + "/workspace";
+  const summary = h("summary", "Staff workspace");
+  const brief = h("div", { class: "brief" });
+  const notes = h("div", { class: "private-notes" });
+  const tags = h("div", { class: "row wrap" });
+  const links = h("div", { class: "row wrap" });
+  const notice = h("div", { role: "status", class: "small" });
+  const forms = [];
+  let version = 0, editable = false, busy = false;
+  const remove = (action, value, label) => editable ? h("button", { class: "icon-btn",
+    "aria-label": label, onclick: () => save(action, String(value)) }, icon("x", 14)) : null;
+  function editor(action, label, placeholder) {
+    const input = h(action === "note" ? "textarea" : "input", {
+      class: action === "note" ? "textarea" : "input", placeholder, "aria-label": label,
+      maxlength: action === "note" ? 2000 : action === "tag" ? 30 : 18, required: true });
+    const form = h("form", { class: "staff-form", onsubmit: e => {
+      e.preventDefault();
+      if (input.value.trim()) save(action, input.value.trim(), input);
+      else input.focus();
+    } }, input, h("button", { class: "btn outline sm", type: "submit" }, label));
+    forms.push(form);
+    return form;
+  }
+  const panel = h("details", { class: "staff-work" }, summary,
+    h("div", { class: "staff-body" }, h("p", { class: "small muted" }, "Staff only. Excerpts come from the conversation and may be shortened."),
+      brief, notice, h("h3", "Tags"), tags, editor("tag", "Add tag", "e.g. billing review"),
+      h("h3", "Related tickets"), links, editor("link", "Link ticket", "Same customer, e.g. #52"),
+      h("h3", "Private notes"), editor("note", "Save note", "Visible to staff only. Leave out sensitive details."), notes));
+  function show(data) {
+    summary.textContent = "Staff workspace · " + plural(data.notes.length, "note") + " · " + plural(data.links.length, "link");
+    brief.replaceChildren(...data.brief.map(item => h("div", {}, h("b", item.label), h("p", item.text))));
+    tags.replaceChildren(...data.tags.map(tag => h("span", { class: "tag" }, tag, remove("untag", tag, "Remove " + tag))));
+    links.replaceChildren(...data.links.map(t => h("span", { class: "tag" },
+      h("a", { href: "#/queue/" + t.id, title: t.subject }, "#" + t.id + " " + t.subject),
+      remove("unlink", t.id, "Unlink ticket " + t.id))));
+    notes.replaceChildren(...data.notes.map(n => h("div", {}, h("b", n.author), " · ",
+      h("time", { title: fullTime(n.created_at) }, timeAgo(n.created_at)), h("p", n.text))));
+    for (const el of [tags, links, notes]) if (!el.children.length) el.append(h("span", { class: "muted small" }, "None yet"));
+  }
+  async function refresh() {
+    if (!panel.open || busy) return;
+    const request = ++version;
+    try {
+      const data = await api(url);
+      if (request === version) show(data);
+    } catch (e) { if (request === version) notice.textContent = e.message; }
+  }
+  async function save(action, value, input) {
+    if (busy || !editable) return;
+    busy = true; version++;
+    notice.textContent = "Saving…";
+    if (input) input.readOnly = true;
+    try {
+      const data = await api(url, { method: "POST", body: JSON.stringify({ action, value }) });
+      if (input) input.value = "";
+      show(data);
+      onTags(data.tags);
+      notice.textContent = "Saved for staff only.";
+    } catch (e) { notice.textContent = e.message; }
+    finally { busy = false; if (input) input.readOnly = false; }
+  }
+  panel.addEventListener("toggle", refresh);
+  return { panel, update(canEdit) {
+    editable = canEdit;
+    forms.forEach(form => { form.hidden = !editable; });
+    refresh();
+  } };
+}
+
 export function ticketDetail({ container, id, onChanged, back }) {
   const me = session.me, staff = me.role !== "customer";
   let ticket = null, alive = true, pollTimer = null, composerKey = "", latestCustomerId = null, draftNote = null;
   const headEl = h("div", { class: "ticket-head" }), mainEl = h("div"), sideEl = h("aside", { class: "side", "aria-label": "Ticket details" });
   const threadEl = h("div", { class: "thread", "aria-live": "polite" }), actionEl = h("div"), composerHost = h("div");
+  const workspace = staff ? staffWorkspace(id, tags => {
+    if (alive && ticket) { ticket.tags = tags; onChanged?.(ticket); }
+  }) : null;
+  if (workspace) mainEl.appendChild(workspace.panel);
   mainEl.append(threadEl, actionEl, composerHost);
   const wrap = h("article", { class: "ticket" + (staff ? "" : " solo") }, headEl, mainEl, staff ? sideEl : null);
   const detailsToggle = h("button", { class: "btn outline sm", "aria-expanded": "true", onclick: () => {
@@ -85,7 +160,10 @@ export function ticketDetail({ container, id, onChanged, back }) {
     }
     previousMessages = new Set(msgs.map(m => m.id));
     paintActions(msgs);
-    if (staff) { paintSide(); paintComposer(msgs); }
+    if (staff) {
+      workspace.update(me.role === "admin" || t.assigned_agent_id === me.id);
+      paintSide(); paintComposer(msgs);
+    }
     else paintCustomerReply(t);
     if (onChanged) onChanged(t);
   }
@@ -398,7 +476,7 @@ export async function deskView({ root, parts, go }) {
   let detail = null, detailId = null;
   const listHost = h("div", { class: "queue", role: "group", "aria-label": "Tickets" }), summary = h("p", { class: "summary", "aria-live": "polite" });
   const results = h("span", { role: "status", class: "small muted" });
-  const search = h("input", { class: "input", type: "search", placeholder: "Search by subject or number", "aria-label": "Search tickets", id: "queue-search", "aria-keyshortcuts": "/" });
+  const search = h("input", { class: "input", type: "search", placeholder: "Subject, #ID or tag", "aria-label": "Search tickets", id: "queue-search", "aria-keyshortcuts": "/" });
   const segHost = h("div", { class: "seg", role: "group", "aria-label": "Show" });
   const prio = h("select", { class: "select", "aria-label": "Priority" }, h("option", { value: "" }, "Any priority"), ...["Critical", "High", "Medium", "Low"].map((p) => h("option", { value: p }, p)));
   const sort = h("select", { class: "select", "aria-label": "Sort" }, h("option", { value: "urgent" }, "Most urgent first"), h("option", { value: "newest" }, "Newest first"));
@@ -451,7 +529,7 @@ export async function deskView({ root, parts, go }) {
   function visible() {
     const q = state.q.trim().toLowerCase();
     let list = state.tickets.filter((t) => inScope(t, state.scope) && (!state.priority || t.priority === state.priority) && (!state.mine || t.assigned_agent_id === me.id)
-      && (!q || t.subject.toLowerCase().includes(q) || ("#" + t.id) === q || String(t.id) === q));
+      && (!q || (t.tags || []).some(tag => tag.includes(q)) || t.subject.toLowerCase().includes(q) || ("#" + t.id) === q || String(t.id) === q));
     const rank = (t) => (PRIORITY_RANK[t.priority] ?? 4);
     if (state.sort === "newest") list.sort((a, b) => b.id - a.id);
     else list.sort((a, b) => (a.status === "escalated" ? 0 : 1) - (b.status === "escalated" ? 0 : 1) || rank(a) - rank(b) || (a.sla_minutes_left ?? 1e9) - (b.sla_minutes_left ?? 1e9) || b.id - a.id);
@@ -468,6 +546,7 @@ export async function deskView({ root, parts, go }) {
       h("div", { class: "q-meta" }, h("span", "#" + t.id), priorityChip(t.priority), statusTag(t.status),
         t.sentiment === "Negative" ? h("span", { class: "sent-Negative" }, "Upset") : null,
         t.status === "escalated" ? h("span", t.assigned_agent_name || "Unassigned") : null,
+        (t.tags || []).map(tag => h("span", { class: "tag" }, tag)),
         t.possible_duplicate ? h("span", { class: "tag warn" }, "Possible duplicate") : null, h("span", timeAgo(t.created_at))));
   }
   function draw() {

@@ -238,3 +238,25 @@ class CsatSurvey(Base):
     comment: Mapped[str] = mapped_column(String(1000), default="")
     handled_by: Mapped[int | None] = mapped_column(Integer, nullable=True)  # agent id; None = the AI assistant
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+# Internal collaboration is deliberately separate from customer-visible messages.
+class StaffNote(Base):
+    __tablename__ = "staff_notes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ticket_id: Mapped[int] = mapped_column(ForeignKey("tickets.id"), index=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class TicketTag(Base):
+    __tablename__ = "ticket_tags"
+    ticket_id: Mapped[int] = mapped_column(ForeignKey("tickets.id"), primary_key=True)
+    tag: Mapped[str] = mapped_column(String(30), primary_key=True)
+
+
+class RelatedTicket(Base):
+    __tablename__ = "related_tickets"
+    # Store a pair once, in ascending order.
+    left_id: Mapped[int] = mapped_column(ForeignKey("tickets.id"), primary_key=True)
+    right_id: Mapped[int] = mapped_column(ForeignKey("tickets.id"), primary_key=True)

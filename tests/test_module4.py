@@ -69,7 +69,13 @@ FOLLOWUP = ("My order reference is DEMO-12345. Both transactions are showing as 
             "Please investigate the duplicate payment.")
 
 
-def test_completed_duplicate_charge_draft(client, db_session, kb, admin_headers, monkeypatch):
+@pytest.mark.parametrize("updates", [
+    [FOLLOWUP],
+    ["My order reference is DEMO-12345.",
+     "Both transactions are showing as completed in my bank statement. Neither transaction is pending.",
+     "Please investigate this duplicate payment and let me know whether I am eligible for a refund."],
+])
+def test_completed_duplicate_charge_draft(client, db_session, kb, admin_headers, monkeypatch, updates):
     from app.models import Ticket
 
     monkeypatch.setenv("SMARTRESOLVE_KB_MIN_SCORE", "0")
@@ -81,7 +87,8 @@ def test_completed_duplicate_charge_draft(client, db_session, kb, admin_headers,
     ticket.status, ticket.sentiment = "escalated", "Negative"
     db_session.commit()
     path = f"/tickets/{tid}"
-    assert client.post(path + "/messages", headers=cust, json={"text": FOLLOWUP}).is_success
+    for update in updates:
+        assert client.post(path + "/messages", headers=cust, json={"text": update}).is_success
     fake = FakeLLM("Customer feedback: " + FOLLOWUP)
     set_llm(fake)
     result = client.post(path + "/draft", headers=admin_headers).json()
@@ -90,7 +97,7 @@ def test_completed_duplicate_charge_draft(client, db_session, kb, admin_headers,
     assert text.count("DEMO-12345") == 1 and "both charges show as completed" in text
     assert "whether a refund is due" in text and "sorry" in text
     assert "Customer feedback" not in text and "order number" not in text
-    assert len(client.get(path + "/messages", headers=cust).json()) == 1
+    assert len(client.get(path + "/messages", headers=cust).json()) == len(updates)
     assert ticket.status == "escalated"
 
 
