@@ -42,11 +42,23 @@ def load(path: Path) -> list[dict]:
 
 
 def eval_triage(rows):
+    from app.ai.priority import RulePriority
     from app.ai.triage import triage_ticket
 
     res = []
+    rules = RulePriority()
+    high_review = []
     for r in rows:
         t = triage_ticket(r["subject"], r["description"])
+        if r["priority"] and t.final_priority == "High":
+            # The hybrid engine reports "model" even when rules independently agree.
+            text = f"{r['subject'].strip()}. {r['description'].strip()}"
+            high_review.append({
+                "id": r["id"], "expected": r["priority"],
+                "source": "sentiment" if t.priority_raised else t.priority_decided_by,
+                "base_confidence": round(float(t.priority_confidence), 4),
+                "high_rule": rules.predict(text)[0] == "High",
+            })
         res.append({"id": r["id"], "subject": r["subject"], "true_priority": r["priority"], "pred_priority": t.final_priority,
                     "base_priority": t.base_priority, "decided_by": t.priority_decided_by, "true_sentiment": r["sentiment"],
                     "pred_sentiment": t.sentiment, "sent_conf": float(t.sentiment_confidence), "engines": (t.priority_engine, t.sentiment_engine)})
@@ -57,6 +69,7 @@ def eval_triage(rows):
         st = M.per_class(yt, yp, PRIORITIES)
         ok = sum(a == b for a, b in zip(yt, yp))
         out["priority"] = {"n": len(pr), "accuracy": ok / len(pr), "ci95": M.wilson(ok, len(pr)), "macro_f1": M.macro_f1(st),
+                           "high_review": high_review,
                            "within_one_level": M.within_one(yt, yp, PRIORITIES), "per_class": st,
                            "confusion": M.confusion(yt, yp, PRIORITIES),
                            "critical_missed": sum(t == "Critical" and p != "Critical" for t, p in zip(yt, yp)),
@@ -178,7 +191,7 @@ def eval_gate(rows, limit, kb_path):
             arts = [a for a in (db.get(models.KBArticle, s["id"]) for s in draft.sources) if a is not None]
             g, details = groundedness(draft.text, arts, emb, ticket_text=f"{r['subject']} {r['description']}")
         d = gate.decide(top_score=draft.top_score, embedder_kind=emb.kind, priority_confidence=tri.priority_confidence,
-                        final_priority=tri.final_priority, sentiment=tri.sentiment, sentiment_confidence=tri.sentiment_confidence,
+                        final_priority=tri.final_priority, sentiment=tri.raw_sentiment, sentiment_confidence=tri.raw_sentiment_confidence,
                         grounding=g, has_draft=bool(draft.text and not draft.no_answer), draft_reason=draft.reason,
                         reply=draft.text, primary_article=arts[0].content if arts else "")
         out.append({"id": r["id"], "subject": r["subject"], "expect": r["gate_expect"], "decision": d.decision,
@@ -240,6 +253,15 @@ def report(csv_path, rows, tri, dup, gate_res):
               f"within one level {pct(p['within_one_level'])}.",
               f"- Critical tickets caught: {p['critical_total'] - p['critical_missed']} of {p['critical_total']}.", "",
               table(p["confusion"], PRIORITIES), "", class_table(p["per_class"]), ""]
+        if p.get("high_review"):
+            L += ["### Tickets assigned High", "",
+                  "The score belongs to the base prediction before any sentiment increase. "
+                  "A missing rule match alone does not justify lowering priority.", "",
+                  "| ID | Expected | Decision source | Base confidence | High rule matched |",
+                  "|---|---|---|---|---|"]
+            L += [f"| {x['id']} | {x['expected']} | {x['source']} | {x['base_confidence']:.4f} | "
+                  f"{'yes' if x['high_rule'] else 'no'} |" for x in p["high_review"]]
+            L += [""]
         if p["wrong"]:
             L += ["Mistakes:", ""] + [f"- #{w['id']} {w['subject']!r}: expected {w['true_priority']}, got {w['pred_priority']} (base {w['base_priority']}, {w['decided_by']})" for w in p["wrong"]] + [""]
     if "sentiment" in tri:

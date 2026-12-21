@@ -1,0 +1,41 @@
+subject,body,priority
+Intruder in my mailbox,Someone took over my account and is sending fake invoices to clients from my address.,Critical
+Password changed overnight,I received a password change notice I did not request and someone is using my account now.,Critical
+Account stolen,An attacker replaced my recovery phone and disabled my two factor login.,Critical
+Unknown session,An intruder has signed in from another country and is exporting our contacts.,Critical
+Admin access hijacked,My company admin account was compromised and new administrators have been added.,Critical
+Identity theft,A stranger is using my profile to sign contracts in my name.,Critical
+Account hacked,Whoever hacked my login has changed the email and removed my recovery options.,Critical
+Stolen credentials,Someone used my stolen credentials to log in and change our payout destination.,Critical
+Unauthorized withdrawal,Money is being withdrawn from my wallet without my approval while I watch.,Critical
+Card fraud,There are several fraudulent purchases on my card from an unknown account today.,Critical
+Funds diverted,Our payout bank details were changed by an intruder and funds are going to a stranger.,Critical
+Unauthorized payment,My saved card was used without permission to pay for orders I did not place.,Critical
+Money stolen,An unknown device just transferred my full balance to another user.,Critical
+Fraud in progress,New orders keep appearing on my account and I did not authorize any of these transactions.,Critical
+Stolen card,Someone is making purchases with my stolen card through your store right now.,Critical
+Wallet compromised,The account shows unauthorized transfers every minute and the balance is dropping.,Critical
+Private records exposed,The patient portal is showing me private medical records for a different patient.,Critical
+Data breach,A public search returns confidential account details and customer phone numbers.,Critical
+Private documents leaked,People outside our organization can read the confidential payroll documents without logging in.,Critical
+Customer data exposed,The export includes the home address and payment details of another customer.,Critical
+Shared login session,Signing into my account takes me to another customer's dashboard and I can see their orders.,Critical
+Public access to files,Our private files are publicly accessible even when the browser is signed out.,Critical
+Personal details visible,The website displays other users' identity documents to everyone on our team.,Critical
+Confidential invoices exposed,I can open another company's invoices by following the link in my own billing history.,Critical
+All records erased,Every record in our production database was deleted during the migration and no backup is available.,Critical
+Ransom demand,All shared files are encrypted and the screen asks us to pay for the decryption key.,Critical
+Lost all projects,All our active projects vanished and the recovery folder is empty for every team member.,Critical
+Ransomware attack,Our servers have been locked by ransomware and the attackers demand payment in bitcoin.,Critical
+Data loss after sync,The last sync erased our entire client history from all devices.,Critical
+Files held for ransom,Every document has been encrypted and we are told to transfer money to regain access.,Critical
+Missing backups,The entire database and all backup copies disappeared during the restore.,Critical
+Malware spreading,Files on every connected computer are being encrypted and a ransom message has appeared.,Critical
+Production outage,All production servers stopped responding and none of our customers can use the service.,Critical
+System offline,The entire platform is unavailable in every region and our operations have stopped.,Critical
+Checkout outage,All stores report failed checkouts for every customer and sales have come to a halt.,Critical
+Website down,Every page of the website returns HTTP 503 for customers across the country.,Critical
+Global outage,The app and website are both down for all users in multiple countries.,Critical
+Service interruption,Every branch has lost access to the production system and we cannot serve any customers.,Critical
+Site unreachable,Customers worldwide receive a 502 error on all pages and the site is completely unavailable.,Critical
+All teams offline,No employee can connect to the service from any location and the entire company is blocked.,Critical

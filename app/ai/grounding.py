@@ -25,7 +25,7 @@ from app.config import (
 )
 
 _CITE = re.compile(r"\s*[\[(]\s*KB[-\s]?\d+(?:\s*[,;]\s*(?:KB[-\s]?)?\d+)*\s*[\])]", re.IGNORECASE)
-_NUMBERING = re.compile(r"^\s*(\d+[.)]|[-*•])\s*")
+_NUMBERING = re.compile(r"^\s*(\d+[.)](?!\d)|[-*•])\s*")
 _SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
 # Polite filler is ignored, but only when the WHOLE sentence is filler: the phrase must start the sentence
 # at a word boundary, the sentence must be short, and it must contain no number (a number is a claim).
@@ -56,7 +56,9 @@ def sentences(text: str, drop_filler: bool = True) -> list[str]:
         part = _NUMBERING.sub("", part).strip()
         if not part:
             continue
-        if drop_filler and (_is_filler(part) or (len(content_words(part)) < 2 and not any(c.isdigit() for c in part))):
+        if drop_filler and not _DURATION.search(part) and (
+            _is_filler(part) or (len(content_words(part)) < 2 and not any(c.isdigit() for c in part))
+        ):
             continue
         out.append(part)
     return out
@@ -102,6 +104,31 @@ _NUMBER_WORDS = {
 }
 
 
+_QUANTITY = r"(?:\d+(?:\.\d+)?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety)"
+_DURATION = re.compile(
+    rf"\b(?:(?P<low>{_QUANTITY})(?:\s+to\s+|\s*[-–—]\s*))?(?P<high>{_QUANTITY})"
+    r"(?:\s+|-)(?:(?P<kind>business|working|calendar)[ -]+)?"
+    r"(?P<unit>second|minute|hour|day|week|month|year)s?\b", re.I,
+)
+
+
+def _durations(text: str, *, source: bool = False) -> set[tuple]:
+    """Keep the range, day qualifier and unit together, including in a multi-policy article."""
+    periods = set()
+    text = text.casefold()
+    for match in _DURATION.finditer(text):
+        low, high, kind, unit = match.groups()
+        if kind == "working":
+            kind = "business"
+        # "Up to 5 business days" can express the upper bound of "3 to 5 business days".
+        if not low and text[:match.start()].rstrip().endswith("up to"):
+            low = "max"
+        periods.add((low, high, kind, unit))
+        if source:
+            periods.add(("max", high, kind, unit))
+    return periods
+
+
 def _is_number(w: str) -> bool:
     return any(c.isdigit() for c in w) or w in _NUMBER_WORDS
 
@@ -137,17 +164,21 @@ def groundedness(reply: str, articles: list, embedder, ticket_text: str = "") ->
         return 0.0, []
     vecs = embedder.encode(reply_sents + source_sents)
     reply_vecs, source_vecs = vecs[: len(reply_sents)], vecs[len(reply_sents):]
-    best = (reply_vecs @ source_vecs.T).max(axis=1)
+    similarities = reply_vecs @ source_vecs.T
+    source_periods = [_durations(s, source=True) for s in source_sents]
     thr = support_threshold(embedder)
     low = low_threshold(embedder, thr)
     vocab = {w for a in articles for w in content_words(f"{a.title} {a.content}")}
     number_vocab = vocab | {w for w in content_words(ticket_text) if _is_number(w)}
     details = []
-    for sent, b in zip(reply_sents, best):
+    for sent, row in zip(reply_sents, similarities):
+        best = int(row.argmax())
+        b = row[best]
+        periods_ok = _durations(sent) <= source_periods[best]
         containment, _ = lexical_check(sent, vocab)
         numbers_ok = all(w in number_vocab for w in content_words(sent) if _is_number(w))
-        if not numbers_ok:
-            supported, via = False, ""  # a number that is in neither the articles nor the ticket is invented
+        if not numbers_ok or not periods_ok:
+            supported, via = False, ""
         elif b >= thr and containment >= MIN_CONTAINMENT_SEMANTIC:
             supported, via = True, "semantic"
         elif b >= low and containment >= MIN_CONTAINMENT:
@@ -157,6 +188,7 @@ def groundedness(reply: str, articles: list, embedder, ticket_text: str = "") ->
         details.append({
             "sentence": sent, "best_similarity": round(float(b), 4), "supported": bool(supported),
             "word_overlap": round(containment, 2), "numbers_found": bool(numbers_ok), "via": via,
+            "durations_supported": periods_ok,
         })
     score = sum(d["supported"] for d in details) / len(details)
     return float(score), details

@@ -2,7 +2,7 @@
 
 Runs known-good sentences and deliberately invented ones against the sample knowledge base and prints
 the similarity, word overlap and verdict for each, so the cut-offs rest on measurements.
-Cases marked "known limit" are wrong in a way a similarity check cannot catch (e.g. 'weeks' for 'days'). A wrong NUMBER is caught: numbers must appear in the articles or the ticket.
+Duration checks compare time units and ranges with the closest matching source sentence.
 """
 import json
 import os
@@ -38,7 +38,10 @@ CASES = [
     ("invoice or receipt", "Your account has been permanently deleted.", False, "invented"),
     ("How to request a refund", "We offer a 90 day money back guarantee on every order.", False, "wrong number"),
     ("Cannot log in", "Reset your password by contacting the CEO directly.", False, "invented"),
-    ("Double or duplicate", "Refunds take 5 to 7 weeks to appear.", False, "known limit: wrong unit"),
+    ("Double or duplicate", "Refunds take 5 to 7 weeks to appear.", False, "wrong unit"),
+    ("Double or duplicate", "Refunds take 5 to 7 days to appear.", False, "missing business-day qualifier"),
+    ("Double or duplicate", "Refunds take 3 to 7 business days to appear.", False, "mixed ranges"),
+    ("Double or duplicate", "Refunds take 5-7 business days to appear.", True, "equivalent range"),
     ("Cannot log in", "Your account is locked for 24 hours after 5 failed attempts.", False, "wrong number"),
 ]
 

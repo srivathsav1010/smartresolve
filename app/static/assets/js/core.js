@@ -25,6 +25,12 @@ export function h(tag, attrs, ...kids) {
   return el;
 }
 
+// Decorative paper tickets share the portal's role colours.
+export function ticketFan() {
+  return h("div", { class: "ticket-fan", "aria-hidden": "true" },
+    ...["reply", "heart", "check"].map(symbol => h("span", icon(symbol, 32))));
+}
+
 const ICONS = {
   search: "M11 19a8 8 0 1 1 0-16 8 8 0 0 1 0 16zM21 21l-4.3-4.3",
   bell: "M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8zM10.3 21a1.9 1.9 0 0 0 3.4 0",
@@ -77,7 +83,7 @@ export function savedToken() { try { return sessionStorage.getItem(TOKEN_KEY); }
 export function endSession() { session.token = null; session.me = null; saveToken(null); location.hash = ""; location.reload(); }
 
 export async function api(path, options = {}) {
-  const headers = { "Content-Type": "application/json" };
+  const headers = { "Content-Type": "application/json", ...options.headers };
   if (session.token) headers["Authorization"] = "Bearer " + session.token;
   let res;
   try { res = await fetch(path, { ...options, headers }); }
@@ -132,12 +138,39 @@ export function slaText(t) {
   return { word, extra, cls: "sla-" + t.sla_state };
 }
 
+// Keep a single readable value. The temporary reels are purely visual.
+export function rollFigures(host) {
+  if (!host.querySelectorAll || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const previous = host.figureValues || [];
+  host.figureValues = Array.from(host.querySelectorAll(".fig b"), (el, i) => {
+    const value = el.textContent;
+    if (previous[i] === value || !/\d/.test(value)) return value;
+    const old = (previous[i] || "").padStart(value.length, "0");
+    const reels = h("span", { class: "reels", "aria-hidden": "true" });
+    [...value].forEach((digit, j) => {
+      if (!/\d/.test(digit) || (previous[i] && old[j] === digit)) return reels.append(digit);
+      const start = /\d/.test(old[j]) ? Number(old[j]) : 0;
+      const steps = (Number(digit) - start + 10) % 10 || 10;
+      const sequence = Array.from({ length: steps + 1 }, (_, n) => (start + n) % 10);
+      reels.append(h("span", { class: "digit" }, h("span", { style: { animationDelay: Math.min(j, 6) * 24 + "ms" } }, sequence.join("\n"))));
+    });
+    el.replaceChildren(h("span", { class: "metric-text" }, value), reels);
+    setTimeout(() => el.replaceChildren(value), 700);
+    return value;
+  });
+}
+
 // ---------- toasts ----------
 export function toast(text, kind) {
   const box = $("#toasts"); if (!box) return;
   const t = h("div", { class: "toast " + (kind || "") }, h("span", text), h("button", { "aria-label": "Dismiss", onclick: () => t.remove() }, icon("x", 14)));
   box.appendChild(t); while (box.children.length > 4) box.firstChild.remove();
-  setTimeout(() => t.remove(), kind === "err" ? 9000 : 5500);
+  const dismiss = () => {
+    if (!t.isConnected) return;
+    if (box.matches(":hover, :focus-within")) setTimeout(dismiss, 1500);
+    else t.remove();
+  };
+  setTimeout(dismiss, kind === "err" ? 9000 : 5500);
 }
 
 // ---------- dialogs ----------
@@ -151,10 +184,10 @@ export function openDialog({ title, body, actions = [], wide = false, onClose })
   for (const a of actions) {
     const b = h("button", { class: "btn " + (a.kind || ""), type: "button" }, a.label);
     b.addEventListener("click", async () => {
-      err.hidden = true; b.disabled = true;
+      err.hidden = true; b.disabled = true; b.setAttribute("aria-busy", "true");
       try { await a.run({ close, fail: (m) => { err.textContent = m; err.hidden = false; } }); }
       catch (e) { err.textContent = e.message; err.hidden = false; }
-      finally { b.disabled = false; }
+      finally { b.disabled = false; b.removeAttribute("aria-busy"); }
     });
     foot.appendChild(b);
   }
@@ -181,9 +214,12 @@ export function popover(button, build) {
   wrap.append(button, pop);
   const close = () => { pop.hidden = true; button.setAttribute("aria-expanded", "false"); };
   const open = async () => { pop.replaceChildren(); await build(pop, close); pop.hidden = false; button.setAttribute("aria-expanded", "true"); };
-  button.setAttribute("aria-haspopup", "true"); button.setAttribute("aria-expanded", "false");
+  button.setAttribute("aria-expanded", "false");
   button.addEventListener("click", (e) => { e.stopPropagation(); if (pop.hidden) open(); else close(); });
-  document.addEventListener("click", (e) => { if (!pop.hidden && !wrap.contains(e.target)) close(); });
+  document.addEventListener("pointerdown", (e) => { if (!pop.hidden && !wrap.contains(e.target)) close(); });
+  wrap.addEventListener("focusout", (e) => {
+    if (e.relatedTarget && !wrap.contains(e.relatedTarget)) close();
+  });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pop.hidden) { close(); button.focus(); } });
   wrap.refresh = () => { if (!pop.hidden) open(); };
   return wrap;

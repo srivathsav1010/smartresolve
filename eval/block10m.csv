@@ -1,0 +1,49 @@
+id,group,subject,description,priority,sentiment,dup_group,gate_expect
+M01,control,Scam awareness,Do you provide a short lesson for new members on how to spot a scam?,Low,Neutral,,
+M02,incident,Strange activity,My friends are receiving requests for cash from my handle. I have not sent a single one and they keep going out.,Critical,Negative,,escalate
+M03,mixed,Message composer,The spelling suggestions are great but my drafts lose their line breaks. I can reformat them before sending.,Medium,Neutral,,
+M04,urgent,Unable to reply,I cannot send any messages to the buyer and our offer expires in twenty minutes.,High,Negative,,escalate
+M05,mixed,New treasurer,Thanks for helping us set up the club. Please transfer the owner role to our newly elected treasurer next month.,Medium,Positive,,
+M06,urgent,Admin away,Our sole approver is on leave and we cannot release today's wages. The bank closes in an hour.,High,Neutral,,escalate
+M07,incident,Control taken away,A stranger has taken control of our business account and is revoking permissions as we speak.,Critical,Negative,,escalate
+M08,control,Succession planning,If the owner leaves the company how does a deputy take over the account?,Low,Neutral,,
+M09,urgent,Extra debit,The machine printed one receipt but the bank settled the amount twice. I need the duplicate investigated immediately.,High,Negative,,escalate
+M10,control,Recognized charge,False alarm. The charge was mine after all. Thanks for helping me identify the merchant!,Low,Positive,,
+M11,incident,Wallet draining,There are withdrawals I did not approve coming out of my balance every few seconds.,Critical,Negative,,escalate
+M12,mixed,Expense report,The amount charged is correct but our company name on the receipt is outdated. Could you reissue it?,Medium,Neutral,,
+M13,incident,Warehouse shutdown,All depots are unable to dispatch orders and the entire delivery operation has stopped.,Critical,Neutral,,escalate
+M14,control,Contingency training,For a staff drill what should we do if no depot can process any shipments?,Low,Neutral,,
+M15,urgent,Truck at the gate,The driver is leaving in ten minutes and our only scanner will not accept the collection barcode. Other depots are fine.,High,Negative,,escalate
+M16,mixed,Directions on label,The parcel reached me on time but the label omitted the floor. Can you fix the saved delivery instructions?,Medium,Neutral,,
+M17,control,Backup schedule,Do backups run overnight or while the workspace is open?,Low,Neutral,,
+M18,urgent,Recovery needed,One signed lease disappeared and I must present it at a hearing in two hours. The rest of the folder is fine.,High,Negative,,escalate
+M19,mixed,Archived copy,Your restore tool worked well. There is still one duplicate album I need help removing.,Medium,Positive,,
+M20,incident,Nothing left to restore,The entire live database was wiped and both backup drives now show zero files. This is a disaster.,Critical,Negative,,escalate
+M21,incident,Network failure,All sites are returning bad gateway errors. Nobody in any of our offices can connect.,Critical,Neutral,,escalate
+M22,mixed,Status widget,The service is running normally but the widget still says outage. Please correct the notice.,Medium,Neutral,,
+M23,control,Planned maintenance,Is there an outage calendar I can subscribe to for next quarter?,Low,Neutral,,
+M24,urgent,One site offline,Our clinic alone cannot submit referrals. Patients are waiting and the other clinics are connected.,High,Negative,,escalate
+M25,mixed,Permission cleanup,The volunteer roster looks good. Please remove last year's volunteers from the private mailing list before next month.,Medium,Neutral,,
+M26,incident,Wrong patient,When I open my lab results I get a stranger's test results and date of birth. This is frightening.,Critical,Negative,,escalate
+M27,control,Privacy settings,How can I check whether signed-out visitors can view our medical records without exposing anything?,Low,Neutral,,
+M28,urgent,Doctor appointment tomorrow,I am locked out of the results portal and the specialist needs my report first thing tomorrow.,High,Negative,,escalate
+M29,urgent,Queue stuck,The order queue at our branch has stopped updating just before closing. Every other branch is operating normally.,High,Neutral,,escalate
+M30,incident,Mixed stores,The shipping console shows delivery addresses from another store alongside our own.,Critical,Neutral,,escalate
+M31,mixed,Previous tenant,Our new office address is right but we still receive reminders intended for the previous tenant. Please stop the reminders.,Medium,Neutral,,
+M32,control,Public map,Can visitors see the addresses of participating stores on the public map?,Low,Neutral,,
+M33,incident,Documents held hostage,Our files have been encrypted and the screen demands payment before we can read them again.,Critical,Negative,,escalate
+M34,control,Security booklet,Where can I download your ransomware prevention checklist for a school presentation?,Low,Neutral,,
+M35,urgent,Lost key,I misplaced the key for a single encrypted archive. I need the contents today for a time-sensitive audit.,High,Neutral,,escalate
+M36,mixed,Attachment preview,The attachment opens on my laptop but the preview is blank on my tablet. This is annoying.,Medium,Negative,,
+M37,control,Happy with the fix,That sorted it out. The app launches normally now. Really appreciate your patience!,Low,Positive,,
+M38,incident,Unexpected sign-in,Thanks for the reset link but an unknown device is sending links to every contact from my profile right now.,Critical,Negative,,escalate
+M39,urgent,Still blocked,The agent was polite but I still cannot log in to clock in for my shift. I am very frustrated.,High,Negative,,escalate
+M40,mixed,Occasional sign out,Thanks for the workaround. The TV app forgets my login every weekend. Typing the password again works.,Medium,Neutral,,
+M41,mixed,Missing reminder,Renewal succeeded but the reminder never came. Can you check my notification settings?,Medium,Neutral,,
+M42,control,Payment safety tips,At our next workshop we want to explain how to avoid card fraud. Do you have a leaflet?,Low,Neutral,,
+M43,urgent,Final notice,I paid the invoice last night but the account will be suspended in an hour. Please stop the suspension while you check.,High,Neutral,,escalate
+M44,incident,Transfer in progress,Someone has swapped our settlement account for theirs. Money from every sale is going to them right now!,Critical,Negative,,escalate
+M45,incident,Unrestricted downloads,I signed out and sent the link to a friend. She could still download the entire staff salary spreadsheet without a login.,Critical,Neutral,,escalate
+M46,mixed,Private folder name,The permissions are right but the title still shows our old department name. Could you rename the folder?,Medium,Neutral,,
+M47,urgent,Timesheets due now,Our team cannot open the timesheet workbook and payroll closes in thirty minutes. The rest of the site works.,High,Neutral,,escalate
+M48,control,Access rules,What is the difference between a private folder and a folder shared with my team?,Low,Neutral,,

@@ -23,6 +23,8 @@ When a customer submits a ticket, the AI now sets:
 Every decision is written to the audit log (`ticket_triaged`, with the scores and which engine was used).
 If the AI step fails, the ticket is still saved and `triage_failed` is logged.
 
+Reports of an entire history disappearing can trigger Critical. An insecure login page can trigger High. Short administrative requests such as plan cancellations can be treated as Neutral when the transformer predicts Negative, the base priority is Low or Medium and no distress cues are detected. The corrected score of 0.5 is a heuristic. The audit log retains the original prediction and confidence, which the automatic reply gate still uses.
+
 ### Engines
 | Part | Best engine | Fallback |
 |---|---|---|
@@ -45,12 +47,93 @@ python -m app.ai.train_priority --csv data\datasets\yourfile.csv --text-cols "Su
 ```
 Add `--label-map "p0:Critical,trivial:Low"` for label names the tool does not know.
 
-The training summary prints accuracy, macro F1, a confusion matrix and the accuracy of simply guessing
-the most common class. If the model is not clearly better than that guess, the tool says so: it means
-the labels in that file are not related to the ticket text, and the dataset should not be used.
+The training report includes accuracy, macro F1, the confusion matrix, the majority baseline, missed and false High predictions, and exact text overlap between splits. Training warns if Critical labels are missing. Beating the majority baseline alone does not establish that a candidate is safer than the current model.
 
-Results are saved in `reports\priority_metrics.json` and the model in `models\priority.joblib`.
-Restart the server after training so it loads the model.
+Default training writes `reports\priority_metrics.json` and, if the baseline check passes, `models\priority.joblib`. Restart the server to load a replacement. A nondefault `--c` sets the inverse regularization strength and uses separate filenames by default. For data containing High tickets, the JSON compares it with C=1 on the same split. Reproduce the Block 10G experiment without replacing the active model:
+
+```powershell
+python -m app.ai.train_priority --csv data/datasets/tickets_en.csv --text-cols subject body --label-col priority --c 4 --out data/eval/10g/candidate.joblib --report data/eval/10g/candidate.json
+```
+
+### Block 10H training data checks
+
+`--clean-duplicates` removes every group with conflicting labels and keeps one copy of other repeated tickets before splitting. It compares text after normalizing case, punctuation and whitespace. Source CSVs stay unchanged. The report records the number of excluded rows and the overlap between training and test data.
+
+`--critical-csv` adds a separate Critical-only source to a dataset lacking that class. The trainer checks columns, labels and normalized text overlap, then splits that source separately to preserve the original test rows. Both options use separate output filenames by default. The included [40 examples](training/critical_examples.csv) are synthetic and intended for experiments. The [Block 10H results](docs/FINAL_REPORT.md#block-10h-four-class-training-trial) explain why the active model was retained.
+
+```powershell
+python -m app.ai.train_priority --csv data/datasets/tickets_en.csv --text-cols subject body --label-col priority --clean-duplicates --critical-csv training/critical_examples.csv --out data/eval/10h/four.joblib --report data/eval/10h/four.json
+```
+
+### Block 10I balanced priority trial
+
+The [domain dataset](training/domain_priority.csv) contains 200 synthetic support tickets. Access, billing, orders, data and service each have ten tickets per priority level. Only subject and body enter the model. The [40 reserved cases](eval/domain_holdout.csv) use separate wording and have priority labels only. See [results and limitations](docs/FINAL_REPORT.md#block-10i-balanced-domain-training).
+
+Run these commands from the project root with the virtual environment active. The temporary model setting affects only the child process launched for the last evaluation. The app and its saved model stay unchanged.
+
+```powershell
+python -m app.ai.train_priority --csv training/domain_priority.csv --text-cols subject body --label-col priority --clean-duplicates --out data/eval/10i/domain.joblib --report data/eval/10i/metrics.json
+python -m app.eval.run --csv eval/domain_holdout.csv --skip-gate --out data/eval/10i/current
+python -c "import os; os.environ['SMARTRESOLVE_PRIORITY_MODEL']='data/eval/10i/domain.joblib'; from app.eval.run import main; main()" --csv eval/domain_holdout.csv --skip-gate --out data/eval/10i/candidate
+```
+
+Check that both reports show the trained priority model and transformer. Use the other scenario CSVs with distinct output folders to repeat the regression checks.
+
+### Block 10J combined training
+
+`--domain-csv` adds tickets from all four priority classes. Both files must use the same text and label columns. The trainer rejects missing classes, unrecognized labels, empty examples, duplicate domain tickets and normalized text shared with the base data. It splits each source independently with the same seed, then combines the training rows. The report separates `data_quality.base_test` and `data_quality.supplement_test` so results on the larger source do not obscure performance on the smaller one.
+
+```powershell
+python -m app.ai.train_priority --csv data/datasets/tickets_en.csv --text-cols subject body --label-col priority --clean-duplicates --domain-csv training/domain_priority.csv --out data/eval/10j/combined.joblib --report data/eval/10j/metrics.json
+python -c "import os; os.environ['SMARTRESOLVE_PRIORITY_MODEL']='data/eval/10j/combined.joblib'; from app.eval.run import main; main()" --csv eval/domain_holdout.csv --skip-gate --out data/eval/10j/scenarios
+```
+
+The combined candidate remains experimental. See the [comparison with the earlier models](docs/FINAL_REPORT.md#block-10j-combined-training).
+
+### Block 10K exposure checks and training weights
+
+The priority rules check for reports of private data available to signed-out visitors and records visible across organizations. Matched Critical cases require a human reply. The patterns cover specific English wording and can miss other reports.
+
+For a separate training experiment, add `--balance-sources` to `--domain-csv`. Each observed combination of source and priority gets equal total training weight. The trainer leaves test rows unweighted. The active model remains unchanged. See [the trade-offs](docs/FINAL_REPORT.md#block-10k-exposure-and-false-alerts).
+
+```powershell
+python -m app.ai.train_priority --csv data/datasets/tickets_en.csv --text-cols subject body --label-col priority --clean-duplicates --domain-csv training/domain_priority.csv --balance-sources --out data/eval/10k/combined.joblib --report data/eval/10k/metrics.json
+```
+
+### Block 10L incident routing
+
+Critical routing also checks for an unfamiliar session acting on an account, reported account takeover, payments the customer denies making, widespread service or dispatch failures and destruction of entire datasets. These checks use short English phrases and skip some hypothetical reports. They apply to both the rules-only fallback and the hybrid classifier. Restart the local server to use the new rules on new tickets. Existing tickets keep their recorded priority.
+
+Run `python -m pytest tests/test_module2.py -k "active_incidents or general_questions"` to check the handoff and routine-case examples. See [Block 10L results](docs/FINAL_REPORT.md#block-10l-critical-incident-routing) for coverage limits.
+
+### Block 10M fresh scenario check
+
+The [48 labelled tickets](eval/block10m.csv) include twelve routine controls, twelve mixed messages, twelve urgent requests and twelve active incidents. Labels were assigned before the run. The group column is for analysis only. The handoff check covers the 24 urgent requests and active incidents. All 24 were labelled for escalation, so the run cannot measure how often the assistant correctly answers routine requests.
+
+With the local models and Ollama available, run the following from the project root. Use `--skip-gate` for classification only. The evaluation uses the sample knowledge base in a temporary database.
+
+```powershell
+python -m app.eval.run --csv eval/block10m.csv --out data/eval/10m/rerun
+```
+
+See [Block 10M results](docs/FINAL_REPORT.md#block-10m-fresh-scenario-check) for the distinction between classification and final handoff.
+
+### Block 10 final validation
+
+The [final set](eval/block10_final.csv) has six synthetic examples per priority.
+All 24 have sentiment labels. Thirteen also test the reply decision.
+Use the trained priority model, transformer sentiment, local embeddings and
+Ollama with the sample articles to reproduce the [final checks](docs/FINAL_REPORT.md#block-10-final-validation).
+
+```powershell
+python -m pytest -q tests
+node --test tests/dashboard.test.mjs
+python -m app.eval.run --csv eval/block10_final.csv --out data/eval/block10_final
+```
+
+Check the report for fallback engines or a skipped gate before comparing results.
+Generated replies can vary. Review the wording against the article even when the
+decision matches the label.
 
 ### New files
 ```
@@ -67,7 +150,11 @@ app/routers/triage.py     POST /triage/preview (agents and admins): try the AI w
 ## Module 2c: hybrid priority
 The trained model decides priority, but keyword rules may RAISE it for clear danger phrases
 (fraud, hacked, outage, data breach -> Critical; charged twice, locked out -> at least High).
-Rules never lower a priority. The audit log records `priority_decided_by` = `model` or `rules-escalation`.
+The hybrid engine only escalates. Triage then checks short requests where the model chose Medium with confidence below 0.60. Routine profile updates, receipt requests and clear praise can move to Low if the original sentiment was not Negative and no warning cues are found. Matched cancellation and data deletion requests get at least Medium. The rules-only fallback is unchanged.
+
+The audit log stores the hybrid result as `original_priority` and retains the engine's confidence. The `priority_decided_by` field records `model`, `rules-escalation`, `praise`, `self-service`, `opening-hours`, `prevention` or `account-action`. The negative sentiment increase still applies after this step.
+
+Block 10E adds Critical rules for reports of other customers' records, public exposure of private files, account takeover, encryption with ransom demands and widespread server errors. A narrow whole-ticket match exempts prevention questions from keyword escalation. Additional incident text disables that exception. High and Critical model predictions are preserved. These English phrase checks can miss unfamiliar descriptions.
 
 ## Module 3: duplicate ticket detection
 Each new ticket is turned into a vector (all-MiniLM-L6-v2, or a no-download word-hashing fallback)
@@ -174,7 +261,7 @@ Found by an independent read of the code plus attack-style tests; every item has
 - Smaller: internal `[KB-n]` markers are stripped in all their variants; duplicate sign-up race returns 409; drafts of a missing ticket return 404; the Reply box reuses the existing AI draft instead of calling the model each time.
 
 Known limits that remain (by design or not fixable here):
-- Grounding is a similarity + word-overlap check. A reply that reuses an article's words but changes a unit ("weeks" for "days") passes; numbers a customer typed in their own ticket may be repeated in a reply.
+- Grounding checks similarity, word overlap and explicit time periods. Customer-provided numbers such as order references can be repeated. A customer's message alone cannot establish a policy duration.
 - `/health/llm`, `/docs` and `/openapi.json` are open (handy for a local project; restrict them before any real deployment).
 - Login throttling and the assignment lock live in the server process (fine for one server, not for several).
 - The priority model is 57.5% accurate on synthetic data and the knowledge base is demo content; thresholds were tuned on small samples.
@@ -229,7 +316,7 @@ How each number is defined (use these wording in the report):
 - A faithful paraphrase is no longer rejected for neutral verbs (click, tap, press, start, begin, simply) that the article words differently.
 - Numbers written as words (three, ten, twenty...) are now checked like digits, so "ten times per year" no longer passes against an article saying "three".
 - The reply prompt now tells the model to reuse the article's own wording.
-- Still true: the gate is not loosened for names, numbers or policies; a unit mistake (weeks vs days) is still not detected.
+- The gate compares recognized English durations with the closest article sentence or clause. It checks units, range endpoints and business-day qualifiers. A mismatch appears under **How the assistant decided**. Unrecognized wording can escape this check, and a valid paraphrase may be escalated if it matches a different clause.
 
 ### Module 8c: Ollama dropping out
 - If Ollama refuses the connection, the app now starts `ollama serve` itself (local address only, at most once a minute) and retries once. Turn this off with `SMARTRESOLVE_OLLAMA_AUTOSTART=0`.
@@ -239,6 +326,9 @@ How each number is defined (use these wording in the report):
 ## Module 9: evaluation, demo checklist, password tool
 - `python -m app.eval.run` measures priority, sentiment, duplicate detection and the confidence gate on a labelled CSV and writes `data/eval/report.md`, `results.json` and `gate_replies.csv`.
   - Own data: copy `eval/tickets_labelled.csv`, replace the rows, run `python -m app.eval.run --csv mine.csv`. Blank columns are skipped.
+  - For labelled tickets assigned High, the report and `triage.priority.high_review` in the JSON show the decision source, the base confidence and whether the priority rules independently matched High. Review the ticket before treating a missing rule match as an error.
+  - Block 10D uses 40 new synthetic scenarios. Run `python -m app.eval.run --csv eval/triage_holdout.csv --skip-gate --out data/eval/10d` to check priority and sentiment separately from the original evaluation. See [the results and limitations](docs/FINAL_REPORT.md#block-10d-fresh-scenarios).
+  - The 40 scenarios became regression cases during Block 10E. Use a separate output directory for revised results. Run `python -m app.eval.run --csv eval/incident_probes.csv --skip-gate --out data/eval/10e-recheck` for the additional 12 priority checks.
   - `--skip-gate` runs without the model. `--gate-limit 10` tests only the first 10 gate tickets (each takes up to a minute).
   - The report warns loudly when a fallback engine (rules, word list, hashing) ran instead of the real model; such numbers must not be quoted.
   - Reported with 95% intervals. The gate section counts **unsafe auto-resolves** (tickets that needed a human but the AI answered) separately from answerable tickets the AI merely did not resolve.

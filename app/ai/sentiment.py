@@ -35,6 +35,77 @@ NEGATORS = {
 }
 _TOKEN = re.compile(r"[a-z']+")
 
+_ROUTINE_REQUEST = re.compile(
+    r"\b(?:(?:cancel|end|stop) (?:my |the )?(?:monthly |annual )?(?:plan|subscription)"
+    r"|(?:where is|send|provide) (?:me )?(?:my|the|an?|another) (?:invoice|receipt)"
+    r"|(?:password reset|reset link) (?:email|message)"
+    r"|(?:how can i|how do i|can i) exchange"
+    r"|typo|spelling mistake)\b"
+)
+_DISTRESS = re.compile(
+    r"\b(?:not (?:happy|satisfied|pleased|acceptable)|worried|mad|frustration|fed up|"
+    r"disgusting|outraged|scared|anxious|again|still|repeatedly|multiple|"
+    r"charged|charges|denied|error|locked|blocked|crash\w*|cannot|can't|cant|"
+    r"doesn't|does not|won't|will not|never|unable|lost|missing funds|suspicious|"
+    r"terrified|dissatisfied|angrier|outrageous|unfair)\b"
+)
+
+
+def has_distress_cues(text: str) -> bool:
+    t = text.lower().replace("’", "'")
+    return bool(NEGATIVE_WORDS.intersection(_TOKEN.findall(t)) or _DISTRESS.search(t))
+
+
+def routine_request(text: str) -> bool:
+    """Narrow exception for short administrative requests misread as complaints."""
+    t = text.lower().replace("’", "'")
+    return (len(t) <= 240 and bool(_ROUTINE_REQUEST.search(t))
+            and not has_distress_cues(t) and "!" not in t)
+
+
+_CORRECTION = re.compile(
+    r"\b(?:shipping label|delivery instructions|label omitted|notification settings|"
+    r"stop the reminders|reissue (?:it|the receipt)|rename the folder)\b"
+)
+_COMPLAINT = re.compile(
+    r"\b(?:irritating|distressing|frightening|panic|unbearable|urgent|deadline|"
+    r"overdue|suspended|debit|twice|angry|disaster|harm|risk|emergency|"
+    r"not (?:okay|ok|good|fine)|no help|no response|missing money)\b"
+)
+_APPRECIATION = re.compile(
+    r"\b(?:thanks? (?:you )?for (?:helping|fixing|resolving|sorting)|"
+    r"(?:tool|solution|fix|suggestion) worked (?:well|perfectly))\b"
+)
+
+
+def factual_correction(text: str) -> bool:
+    """A short administrative correction with no explicit distress or urgency."""
+    t = text.lower().replace("’", "'")
+    if len(t) > 240 or not _CORRECTION.search(t) or "!" in t or _COMPLAINT.search(t):
+        return False
+    # These words can describe the administrative discrepancy itself.
+    rest = re.sub(r"\bstill receive reminders\b|\breminder never came\b|\bamount charged is correct\b", "", t)
+    return not has_distress_cues(rest)
+
+
+def support_sentiment(text: str, raw: str, confidence: float, priority: str) -> tuple[str, float]:
+    """Adjust the displayed mood only. The reply gate retains the raw prediction."""
+    from app.ai.priority import stale_notice
+
+    if priority == "Critical":
+        return raw, confidence
+    if raw == "Negative":
+        if priority in ("Low", "Medium") and routine_request(text) and not _COMPLAINT.search(text.lower()):
+            return "Neutral", 0.5
+        if stale_notice(text) or (confidence < 0.75 and factual_correction(text)):
+            return "Neutral", 0.5
+    if raw == "Neutral" and confidence < 0.75 and len(text) <= 240:
+        t = text.lower()
+        if (_APPRECIATION.search(t) and not has_distress_cues(t)
+                and not _COMPLAINT.search(t) and not re.search(r"\b(?:but|except|not|however)\b", t)):
+            return "Positive", 0.5
+    return raw, confidence
+
 
 class LexiconSentiment:
     name = "lexicon"

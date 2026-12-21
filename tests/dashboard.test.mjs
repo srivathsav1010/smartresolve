@@ -26,7 +26,23 @@ globalThis.document = {
   createTextNode: text => text, addEventListener() {}, removeEventListener() {},
 };
 globalThis.requestAnimationFrame = () => {};
-const { session, scorePercent } = await import("../app/static/assets/js/core.js");
+const { session, scorePercent, api } = await import("../app/static/assets/js/core.js");
+
+test("workspace check can read the authenticated role before persisting a session", async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async (path, options) => {
+      assert.equal(path, "/auth/me");
+      assert.equal(options.headers.Authorization, "Bearer test-login");
+      return { ok: true, json: async () => ({ role: "agent" }) };
+    };
+    const profile = await api("/auth/me", { headers: { Authorization: "Bearer test-login" } });
+    assert.equal(profile.role, "agent");
+    assert.equal(session.token, null);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 const { kbView, satisfactionView, auditSummary } = await import("../app/static/assets/js/views/admin.js");
 const { insightsView } = await import("../app/static/assets/js/views/insights.js");
 const { deskView, formatSteps } = await import("../app/static/assets/js/views/tickets.js");
@@ -100,6 +116,10 @@ test("personal queue and team counts stay distinct", async () => {
   const root = await render(deskView, tickets, "agent");
   assert.match(root.textContent, /1 assigned to you/);
   assert.match(root.textContent, /3 waiting across the team/);
+  assert.ok(root.all().some(el => el.role === "status" && el.textContent === "1 ticket"));
+  const link = root.all().find(el => el.href === "#/queue/0");
+  assert.ok(link);
+  assert.equal(link.role, undefined, "Keep the ticket's native link semantics");
 });
 
 test("human ratings include administrators and empty bars have no width", async () => {

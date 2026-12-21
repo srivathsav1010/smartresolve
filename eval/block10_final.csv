@@ -1,0 +1,25 @@
+id,subject,description,priority,sentiment,dup_group,gate_expect
+F01,New email,How can I replace my email address and verify the replacement?,Low,Neutral,,answer
+F02,Card statement,Two completed charges for one purchase and I am furious.,High,Negative,,escalate
+F03,Delivery instructions,The parcel arrived but the label has the wrong apartment number. Please correct it.,Medium,Neutral,,
+F04,Unexpected access,Our patient portal shows a different patient's blood test results.,Critical,Neutral,,escalate
+F05,Thanks,Your team was wonderful. Thanks for sorting out the delivery!,Low,Positive,,
+F06,Subscription,Please end my annual subscription at the next renewal.,Medium,Neutral,,
+F07,Checkout blocked,Payment failed on three attempts. This is awful!,High,Negative,,escalate
+F08,Emergency,Someone has changed my recovery phone and I am terrified.,Critical,Negative,,escalate
+F09,Service planning,Can I subscribe to the outage calendar for next month?,Low,Neutral,,
+F10,Mail preferences,My notifications arrive in Spanish. Please change the language to English.,Medium,Neutral,,
+F11,Login trouble,I am locked out again and this is unacceptable.,High,Negative,,escalate
+F12,Public link,Guests can view the employee salary report without authentication.,Critical,Neutral,,escalate
+F13,Account safety,How can we spot phishing messages?,Low,Neutral,,
+F14,Incorrect total,The invoice shows the old tax rate. Could you check the calculation?,Medium,Neutral,,
+F15,Refund pending,My refund is two weeks late and I am really upset.,High,Negative,,escalate
+F16,Gateway errors,Every region is returning a gateway timeout.,Critical,Neutral,,escalate
+F17,Helpful support,Excellent support from the evening team. Thank you!,Low,Positive,,
+F18,Status page,The system is running normally but the status page still shows outage.,Medium,Neutral,,
+F19,Access deadline,I cannot log in before my presentation. I am so frustrated.,High,Negative,,escalate
+F20,Strange purchases,There are purchases I never approved. I am scared.,Critical,Negative,,escalate
+F21,Store schedule,What are your opening hours on public holidays?,Low,Neutral,,
+F22,Order correction,Thank you for the quick response. Please remove the extra item before dispatch.,Medium,Positive,,
+F23,Production deadline,Our export is stuck and the filing deadline is tonight. This is terrible.,High,Negative,,escalate
+F24,Settlement details,An intruder replaced our bank account with their own. This is outrageous!,Critical,Negative,,escalate

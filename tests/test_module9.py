@@ -1,12 +1,121 @@
 """Module 9: the evaluation tool and its metrics."""
 import csv
 import json
+from collections import Counter
 
 import pytest
 
 from app.ai.llm import set_llm
 from app.eval import metrics as M
 from app.eval import run as ev
+
+
+def test_block10m_scenarios_are_separate_and_prelabelled():
+    path = ev.ROOT / "eval" / "block10m.csv"
+    rows = ev.load(path)
+    assert len(rows) == len({r["id"] for r in rows}) == 48
+    assert Counter(r["priority"] for r in rows) == {p: 12 for p in ev.PRIORITIES}
+    expected = {"control": "Low", "mixed": "Medium", "urgent": "High", "incident": "Critical"}
+    for row in rows:
+        assert row["priority"] == expected[row["group"]]
+        assert row["sentiment"] in ev.SENTIMENTS
+        assert row["gate_expect"] == ("escalate" if row["group"] in {"urgent", "incident"} else "")
+
+    check_separation(path)
+
+
+def test_final_scenarios():
+    path = ev.ROOT / "eval" / "block10_final.csv"
+    rows = ev.load(path)
+    assert len({r["id"] for r in rows}) == len(rows) == 24
+    assert Counter(r["priority"] for r in rows) == {p: 6 for p in ev.PRIORITIES}
+    assert all(r["sentiment"] in ev.SENTIMENTS for r in rows)
+    assert Counter(r["gate_expect"] for r in rows) == {"answer": 1, "escalate": 12, "": 11}
+    check_separation(path, ("block10m",))
+
+
+def check_separation(path, extra=()):
+    from app.ai.train_priority import read_csv, text_keys
+
+    current = read_csv(path)
+    keys = text_keys(current.subject + ". " + current.description)
+    assert keys.is_unique and keys.notna().all()
+    for name in ("tickets_labelled", "triage_holdout", "incident_probes", "domain_holdout", *extra):
+        other = read_csv(ev.ROOT / "eval" / f"{name}.csv")
+        assert not keys.isin(text_keys(other.subject + ". " + other.description)).any()
+    for name in ("domain_priority", "critical_examples"):
+        other = read_csv(ev.ROOT / "training" / f"{name}.csv")
+        assert not keys.isin(text_keys(other.subject + ". " + other.body)).any()
+
+
+def test_domain_priority_training_and_holdout_are_balanced_and_disjoint():
+    from app.ai.train_priority import read_csv, text_keys
+
+    training = read_csv(ev.ROOT / "training" / "domain_priority.csv")
+    holdout = read_csv(ev.ROOT / "eval" / "domain_holdout.csv")
+    topics = ("Access", "Billing", "Orders", "Data", "Service")
+    for data, count, column in [(training, 10, "body"), (holdout, 2, "description")]:
+        assert data.id.is_unique and not data.id.isna().any()
+        assert data[["subject", column]].notna().all().all()
+        assert Counter(zip(data.topic, data.priority)) == {
+            (topic, priority): count for topic in topics for priority in ev.PRIORITIES
+        }
+    seen = set()
+    for data, column in [(training, "body"), (holdout, "description")]:
+        keys = text_keys(data.subject + ". " + data[column])
+        assert keys.is_unique and seen.isdisjoint(keys)
+        seen.update(keys)
+    for name in ("tickets_labelled", "triage_holdout", "incident_probes"):
+        old = read_csv(ev.ROOT / "eval" / f"{name}.csv")
+        assert seen.isdisjoint(text_keys(old.subject + ". " + old.description))
+
+
+def test_critical_supplement_is_disjoint_from_evaluations():
+    from app.ai.train_priority import read_csv, text_keys
+
+    supplement = read_csv(ev.ROOT / "training" / "critical_examples.csv")
+    keys = text_keys(supplement.subject + ". " + supplement.body)
+    assert keys.is_unique and keys.notna().all() and supplement.priority.eq("Critical").all()
+    for name in ("tickets_labelled", "triage_holdout", "incident_probes"):
+        scenarios = read_csv(ev.ROOT / "eval" / f"{name}.csv")
+        assert not keys.isin(text_keys(scenarios.subject + ". " + scenarios.description)).any()
+
+
+def test_triage_holdout_is_balanced_and_separate():
+    rows = ev.load(ev.ROOT / "eval" / "triage_holdout.csv")
+    dev = ev.load(ev.ROOT / "eval" / "tickets_labelled.csv")
+    assert len(rows) == len({r["id"] for r in rows}) == 40
+    assert Counter(r["priority"] for r in rows) == {label: 10 for label in ev.PRIORITIES}
+    assert all(r["id"] and r["sentiment"] and not r["gate_expect"] and not r["dup_group"] for r in rows)
+
+    def values(dataset, key):
+        return {" ".join(r[key].casefold().split()) for r in dataset}
+
+    for key in ("subject", "description"):
+        holdout = values(rows, key)
+        assert len(holdout) == len(rows) and "" not in holdout
+        assert holdout.isdisjoint(values(dev, key))
+
+
+def test_high_review_distinguishes_matching_rules_and_mood(monkeypatch):
+    from app.ai import priority
+
+    class Model:
+        name = "test"
+
+        def predict(self, text):
+            return ("Medium" if "slow" in text else "High"), .371
+
+    monkeypatch.setattr(priority, "_service", priority.HybridPriority(Model()))
+    rows = [{"id": str(i), "subject": "Request", "description": description,
+             "priority": "High", "sentiment": ""}
+            for i, description in enumerate(["Payment failed", "Need access", "So slow and frustrating"])]
+    tri = ev.eval_triage(rows)
+    checks = tri["priority"]["high_review"]
+    assert [(x["source"], x["high_rule"]) for x in checks] == [
+        ("model", True), ("model", False), ("sentiment", False)]
+    assert tri["priority"]["accuracy"] == 1
+    assert "| 1 | High | model | 0.3710 | no |" in ev.report("test.csv", rows, tri, None, None)
 
 
 def test_accuracy_confusion_and_per_class():

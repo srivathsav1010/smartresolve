@@ -1,4 +1,5 @@
 import { $, h, icon, api, session, saveToken, savedToken, endSession, toast, popover, initials, timeAgo, themePref, setTheme, applyTheme } from "./core.js";
+import { openDialog } from "./core.js";
 import { authView } from "./views/auth.js";
 import { deskView, customerTicketsView, ticketPageView } from "./views/tickets.js";
 import { homeView } from "./views/home.js";
@@ -26,6 +27,13 @@ function route() {
 }
 export function go(path) { location.hash = "#/" + path; }
 
+// Fragment navigation belongs to the router. Skip within the current screen.
+$(".skip").addEventListener("click", (event) => {
+  event.preventDefault();
+  const target = $("#view") || $("#au-email");
+  target?.focus();
+});
+
 async function render() {
   if (!session.me) return;
   const role = session.me.role, { name, parts } = route();
@@ -36,8 +44,20 @@ async function render() {
   if (current && current.destroy) current.destroy();
   currentName = name;
   const view = $("#view"); view.replaceChildren(); view.scrollTop = 0;
+  const previous = $(".nav a[aria-current]");
   document.querySelectorAll(".nav a").forEach((a) => { if (a.dataset.route === name) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-  document.title = (NAV[role].find((n) => n[0] === name) || [0, "SmartResolve"])[1] + " | SmartResolve";
+  const active = $(".nav a[aria-current]");
+  if (role === "customer" && active && previous && active !== previous && active.offsetWidth && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const dx = previous.offsetLeft - active.offsetLeft;
+    active.style.setProperty("--slide", dx + "px");
+    active.style.setProperty("--scale", previous.offsetWidth / active.offsetWidth);
+  }
+  const title = NAV[role].find(([key]) => key === name)?.[1] || "Notifications";
+  document.title = title + " | SmartResolve";
+  $(".nav-current").textContent = title;
+  $(".workspace-page").textContent = title;
+  window.scrollTo(0, 0);
+  view.focus({ preventScroll: true });
   try { current = (await table[name]({ root: view, parts, go, session })) || null; }
   catch (e) { view.replaceChildren(h("div", { class: "page" }, h("div", { class: "banner err" }, icon("alert"), h("div", e.message)))); current = null; }
 }
@@ -53,6 +73,7 @@ let unread = 0, badge = null;
 async function refreshBell() {
   try { const notes = await api("/notifications"); unread = notes.filter((n) => !n.read_at).length; } catch (e) { return; }
   if (badge) { badge.textContent = unread > 9 ? "9+" : String(unread); badge.hidden = unread === 0; }
+  if (bell) bell.querySelector("button").setAttribute("aria-label", unread ? "Notifications, " + unread + " unread" : "Notifications");
   if (bell) bell.refresh();
 }
 function noteTarget(n) { return n.ticket_id ? (session.me.role === "customer" ? "tickets/" + n.ticket_id : "queue/" + n.ticket_id) : null; }
@@ -77,6 +98,18 @@ function buildBell() {
   });
   return bell;
 }
+function changeTheme(value, origin) {
+  const rect = origin.getBoundingClientRect();
+  const root = document.documentElement;
+  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    setTheme(value);
+    return;
+  }
+  root.style.setProperty("--wipe-x", rect.left + rect.width / 2 + "px");
+  root.style.setProperty("--wipe-y", rect.top + rect.height / 2 + "px");
+  document.startViewTransition(() => setTheme(value));
+}
+
 function buildAccount() {
   const me = session.me;
   const btn = h("button", { class: "who-btn", "aria-label": "Account menu" }, h("span", { class: "avatar" }, initials(me.name)), h("span", { class: "name" }, me.name), icon("chevronDown", 14));
@@ -84,20 +117,104 @@ function buildAccount() {
     pop.appendChild(h("div", { class: "pop-head" }, h("b", me.name), h("div", { class: "muted small" }, me.email), h("div", { class: "muted small" }, ROLE_NAME[me.role])));
     const cur = themePref();
     for (const [v, label] of [["system", "Match my device"], ["light", "Light"], ["dark", "Dark"]]) {
-      pop.appendChild(h("button", { class: "menu-item", role: "menuitemradio", "aria-checked": cur === v ? "true" : "false", onclick: () => { setTheme(v); close(); toast("Theme: " + label.toLowerCase()); if (current && current.refresh) current.refresh({ redraw: true }); } }, icon(v === "dark" ? "moon" : "sun"), label));
+      pop.appendChild(h("button", { class: "menu-item", "aria-pressed": String(cur === v), onclick: (event) => {
+        changeTheme(v, event.currentTarget);
+        close(); btn.focus(); toast("Theme: " + label.toLowerCase());
+      } }, icon(v === "dark" ? "moon" : "sun"), label));
     }
     pop.appendChild(h("div", { class: "menu-sep" }));
     pop.appendChild(h("button", { class: "menu-item", onclick: () => endSession() }, icon("logout"), "Sign out"));
   });
 }
 
+const destinations = {
+  home: ["plus", "Start a new support request"],
+  tickets: ["inbox", "View replies, rate answers or reopen tickets"],
+  queue: ["inbox", "Search tickets, check deadlines and reply"],
+  insights: ["chart", "Review workload and response times"],
+  kb: ["book", "Find articles or test a question"],
+  satisfaction: ["heart", "Explore customer ratings"],
+  team: ["users", "Manage agents, skills and capacity"],
+  replies: ["reply", "Manage reusable response templates"],
+  activity: ["list", "Review sign-ins and changes"],
+  notifications: ["bell", "Read ticket updates and alerts"],
+};
+
+function openPalette() {
+  if (!session.me || $("dialog[open]")) return;
+  const input = h("input", { class: "input", type: "search", placeholder: "Search pages and features", "aria-label": "Search pages and features" });
+  const results = h("div", { class: "destinations" });
+  const count = h("div", { class: "small muted", role: "status" });
+  const { close, dlg } = openDialog({ title: "Go to", body: h("div", { class: "palette" }, input, count, results) });
+  const pages = [...NAV[session.me.role], ["notifications", "Notifications"]];
+  function filter() {
+    const terms = input.value.toLowerCase().trim().split(/\s+/);
+    results.replaceChildren();
+    for (const [path, title] of pages) {
+      const [symbol, description] = destinations[path];
+      if (!terms.every(term => (title + " " + description).toLowerCase().includes(term))) continue;
+      results.append(h("button", { class: "destination", onclick: () => {
+        close(); go(path); $("#view").focus({ preventScroll: true });
+      } }, icon(symbol, 19), h("span", h("b", title), h("small", description))));
+    }
+    const n = results.children.length;
+    count.textContent = n ? n + (n === 1 ? " destination" : " destinations") : "No matches. Try another word.";
+  }
+  input.oninput = filter;
+  dlg.addEventListener("keydown", e => {
+    if (e.isComposing) return;
+    if (e.key === "Escape") { e.preventDefault(); close(); return; }
+    if (e.key === "Enter" && e.target === input) { e.preventDefault(); results.firstChild?.click(); }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const items = [input, ...results.children];
+    const index = items.indexOf(document.activeElement);
+    items[(index + items.length + (e.key === "ArrowDown" ? 1 : -1)) % items.length].focus();
+  });
+  filter();
+}
+document.addEventListener("keydown", e => {
+  if (session.me && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault(); openPalette();
+  }
+});
+
 function buildShell() {
   const app = $("#app"); app.replaceChildren();
-  const links = NAV[session.me.role].map(([r, label]) => h("a", { href: "#/" + r, "data-route": r }, label));
-  app.appendChild(h("header", { class: "topbar" },
-    h("a", { class: "brand", href: "#/", "aria-label": "SmartResolve home" }, h("span", { class: "brand-mark" }, icon("mark", 16)), h("span", { class: "word" }, "SmartResolve")),
-    h("nav", { class: "nav", "aria-label": "Main" }, links),
-    h("div", { class: "bar-actions" }, buildBell(), buildAccount())));
+  const links = NAV[session.me.role].map(([r, label]) => h("a", { href: "#/" + r, "data-route": r, title: label, "aria-label": label }, icon(destinations[r][0], 19), h("span", label)));
+  const jump = h("button", { class: "jump icon-btn", title: "Go to a page (Ctrl or ⌘ + K)", "aria-label": "Find a feature", "aria-keyshortcuts": "Control+k Meta+k", onclick: openPalette }, icon("search", 19), h("span", "Find a feature"), h("kbd", "Ctrl K"));
+  app.dataset.role = session.me.role;
+  const roleTitle = h("span", { class: "workspace-title" }, ROLE_NAME[session.me.role] + " workspace", h("span", { class: "workspace-page" }));
+  const collapse = h("button", { class: "rail-toggle", type: "button", "aria-controls": "main-nav" }, icon("left", 18), h("span", "Collapse"));
+  const setRail = compact => {
+    app.dataset.compact = String(compact);
+    collapse.setAttribute("aria-expanded", String(!compact));
+    collapse.title = compact ? "Expand navigation" : "Collapse navigation";
+    collapse.setAttribute("aria-label", collapse.title);
+  };
+  setRail(matchMedia("(max-width: 1439px)").matches);
+  collapse.onclick = () => setRail(app.dataset.compact !== "true");
+  const nav = h("nav", { class: "nav", id: "main-nav", "aria-label": "Main" }, links, collapse);
+  const toggle = h("button", { class: "nav-toggle", "aria-expanded": "false", "aria-controls": nav.id },
+    h("span", { class: "menu-lines", "aria-hidden": "true" }), h("span", "Menu"), h("span", { class: "nav-current" }), icon("chevronDown", 16));
+  const closeNav = () => toggle.setAttribute("aria-expanded", "false");
+  toggle.onclick = () => toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+  nav.onclick = (e) => { if (collapse.contains(e.target)) return; closeNav(); $("#view").focus({ preventScroll: true }); };
+  const header = h("header", { class: "topbar" + (session.me.role === "customer" ? "" : " staff") },
+    h("a", { class: "brand", href: "#/", "aria-label": "SmartResolve home" }, h("span", { class: "brand-mark" }, icon("check", 20)), h("span", { class: "word" }, "SmartResolve")),
+    toggle, nav, roleTitle, h("div", { class: "bar-actions" }, jump, buildBell(), buildAccount()));
+  header.onkeydown = (event) => {
+    if (event.key === "Escape" && toggle.getAttribute("aria-expanded") === "true") {
+      closeNav(); toggle.focus();
+    }
+  };
+  document.addEventListener("pointerdown", (event) => {
+    if (!nav.contains(event.target) && !toggle.contains(event.target)) closeNav();
+  });
+  header.onfocusout = (event) => {
+    if (!nav.contains(event.relatedTarget) && !toggle.contains(event.relatedTarget)) closeNav();
+  };
+  app.appendChild(header);
   app.appendChild(h("main", { id: "view", tabindex: "-1" }));
 }
 
@@ -156,8 +273,12 @@ async function boot() {
       session.token = null; saveToken(null);
     }
   }
-  authView($("#app"), async (token) => {
-    session.token = token; session.me = await api("/auth/me"); saveToken(token);
+  authView($("#app"), async (token, role) => {
+    const me = await api("/auth/me", { headers: { Authorization: "Bearer " + token } });
+    if (me.role !== role) {
+      throw new Error("This account belongs to the " + ROLE_NAME[me.role] + " workspace. Select it and sign in again.");
+    }
+    session.token = token; session.me = me; saveToken(token);
     if (!location.hash || location.hash === "#/") location.hash = session.me.role === "customer" ? "#/home" : "#/queue";
     enter();
   });

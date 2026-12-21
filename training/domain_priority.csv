@@ -1,0 +1,201 @@
+id,topic,subject,body,priority
+T1,Access,Password rules,How long can my password be?,Low
+T2,Access,New user,Where can I find a guide to creating an account?,Low
+T3,Access,Security training,Do you have tips for avoiding fake login links?,Low
+T4,Access,Switch profiles,Can I use two profiles on one phone?,Low
+T5,Access,Sign in options,Is signing in with a fingerprint supported?,Low
+T6,Access,Profile image,How can I update the picture beside my username?,Low
+T7,Access,Helpful onboarding,Thanks for making the first login so easy.,Low
+T8,Access,Session length,Is there an option to stay signed in for a week?,Low
+T9,Access,Recovery contacts,Where do I add a backup email address?,Low
+T10,Access,Two step login,What is the difference between a code by text and a code by email?,Low
+T11,Access,Wrong profile name,Please correct the surname on my account.,Medium
+T12,Access,Late reset link,The reset message arrives after the link expires. I still have access on mobile.,Medium
+T13,Access,Add a colleague,An invitation expires when my teammate opens it. Could you send another?,Medium
+T14,Access,Old number,Please remove my previous phone number from the profile.,Medium
+T15,Access,Login loop in browser,The login screen repeats in Chrome but Firefox works.,Medium
+T16,Access,Profile changes,My new display name disappears after I reload the page.,Medium
+T17,Access,Verification mail,I requested a confirmation message this morning and the inbox is empty.,Medium
+T18,Access,Update role,Please change one team member from viewer to editor next week.,Medium
+T19,Access,Close my account,Please delete my profile and remove the personal information on file.,Medium
+T20,Access,Repeated prompt,I am tired of being asked to confirm my email every week.,Medium
+T21,Access,No sign in,I cannot access my account on any device and my shift begins in an hour.,High
+T22,Access,Recovery blocked,My password reset fails every time and I have no other way in.,High
+T23,Access,Two factor failure,The codes are all rejected and I cannot start my work.,High
+T24,Access,Login disabled,My user is locked and I need to approve today's payments immediately.,High
+T25,Access,Verification unavailable,My phone was lost and I cannot access the system for my appointment.,High
+T26,Access,Manager locked out,Our manager cannot sign in to release the orders due today.,High
+T27,Access,Access denied,The client presentation begins in minutes and my login has stopped working.,High
+T28,Access,Urgent password reset,The recovery link fails and my filing deadline is tonight.,High
+T29,Access,No working credentials,The new password was accepted but now every login attempt fails.,High
+T30,Access,Session expired,I was signed out during a live meeting and cannot get back in.,High
+T31,Access,Stolen account,A stranger has signed in as me and is messaging my customers.,Critical
+T32,Access,Unknown administrator,Someone took over our company account and revoked my admin rights.,Critical
+T33,Access,Hacked profile,The hacker is sending requests for money using my name.,Critical
+T34,Access,Login compromised,I see a session from abroad changing my recovery settings right now.,Critical
+T35,Access,Access breach,An attacker is deleting users from our workspace.,Critical
+T36,Access,Stolen password,Someone used my password and changed both my phone number and email.,Critical
+T37,Access,Unrecognized activity,An unknown user has taken control of my profile and is posting as me.,Critical
+T38,Access,Account theft,My account was stolen and orders are being placed in my name.,Critical
+T39,Access,Team ownership changed,An intruder transferred control of our team to an outside account.,Critical
+T40,Access,Impersonation,Someone is pretending to be me and sending messages through my login.,Critical
+T41,Billing,Payment options,Do you accept bank transfers for annual plans?,Low
+T42,Billing,Tax invoice,Where can I download a copy of last year's invoice?,Low
+T43,Billing,Plan comparison,What is included in a yearly membership?,Low
+T44,Billing,Receipt request,Could you send a copy of my most recent receipt?,Low
+T45,Billing,Billing currency,Can I select a different currency for my invoices?,Low
+T46,Billing,Renewal date,How can I check when my subscription renews?,Low
+T47,Billing,Student pricing,Is there a discount for students on the monthly plan?,Low
+T48,Billing,Change card,Where can I update my saved payment method?,Low
+T49,Billing,Trial period,How many days does the free trial last?,Low
+T50,Billing,Payment confirmation,Thanks for the prompt receipt. Everything looks correct.,Low
+T51,Billing,Invoice correction,Please add my company address to the last invoice.,Medium
+T52,Billing,Cancel membership,I would like to stop the next renewal at the end of the month.,Medium
+T53,Billing,Wrong tax code,The tax ID printed on my receipt has one wrong digit.,Medium
+T54,Billing,Discount code,My promo code is listed as expired even though the offer runs until next month.,Medium
+T55,Billing,Billing email,Please send future statements to our new finance mailbox.,Medium
+T56,Billing,Plan change,My upgrade is missing from the settings page but I can still use the service.,Medium
+T57,Billing,Missing receipt,Yesterday's payment succeeded but I never got the receipt.,Medium
+T58,Billing,Subscription pause,Please pause my plan while I am away next month.,Medium
+T59,Billing,Incorrect total,There is a rounding difference between my statement and the invoice.,Medium
+T60,Billing,Duplicate receipt,I got two copies of the receipt for one payment. My bank only shows one charge.,Medium
+T61,Billing,Double billing,The same renewal was charged twice. I need the second charge reviewed today.,High
+T62,Billing,Bank debited,Payment failed on your site but my bank has already taken the money.,High
+T63,Billing,Account suspension today,My payment cleared and the system is still about to cut off access.,High
+T64,Billing,Multiple charges,There are three completed charges for one purchase and I need urgent help.,High
+T65,Billing,Unable to pay,Every card is declined and my reservation expires in ten minutes.,High
+T66,Billing,Money deducted,The order failed after my account was debited. I cannot afford another payment.,High
+T67,Billing,Renewal blocked,I cannot complete payment before the deadline tonight.,High
+T68,Billing,Funds on hold,Two card holds for one booking are blocking another essential payment.,High
+T69,Billing,Payment dispute,I am furious about being billed again after cancellation. Please fix this today.,High
+T70,Billing,Duplicate debit,My bank confirms two transfers for the same invoice. I need the money back now.,High
+T71,Billing,Card misuse,New transactions I did not authorize are appearing on my saved card.,Critical
+T72,Billing,Unauthorized charges,Someone is spending my balance without my permission.,Critical
+T73,Billing,Payout hijacked,A stranger replaced the bank details and our money is leaving the account.,Critical
+T74,Billing,Active fraud,I can see a series of purchases I never made on my card.,Critical
+T75,Billing,Wallet theft,My balance is disappearing through transfers to an unknown account.,Critical
+T76,Billing,Stolen payment details,Someone else is using my card to buy gift vouchers.,Critical
+T77,Billing,Unauthorized withdrawals,Funds are being withdrawn from my wallet while I am signed out.,Critical
+T78,Billing,Cash transfer attack,An intruder is redirecting payments to their own bank.,Critical
+T79,Billing,Card compromised,New charges keep appearing from a device I do not own.,Critical
+T80,Billing,Fraudulent purchases,Someone is making payments in my name and the transactions are continuing.,Critical
+T81,Orders,International delivery,Which countries can you ship to?,Low
+T82,Orders,Package tracking,Where can I find my tracking number?,Low
+T83,Orders,Collection hours,Are your shops open for collection on Saturdays?,Low
+T84,Orders,Gift wrapping,Is there an option to include a note with a gift?,Low
+T85,Orders,Packing materials,Do you offer plastic free packaging?,Low
+T86,Orders,Order status guide,How do I check whether an order has shipped?,Low
+T87,Orders,Delivery fees,What is the cost of standard shipping?,Low
+T88,Orders,New pickup point,Can I suggest a locker location near my office?,Low
+T89,Orders,Great delivery,My order arrived early and the driver was very helpful.,Low
+T90,Orders,Order more,Is there a button to repeat an old order?,Low
+T91,Orders,Exchange size,The shirt is too small. Please arrange a larger one.,Medium
+T92,Orders,Missing cable,I received the device without a charging cable.,Medium
+T93,Orders,Update delivery address,Please add my building name before the order ships next week.,Medium
+T94,Orders,Tracking issue,The tracking page shows the wrong city even though the parcel arrived.,Medium
+T95,Orders,Wrong colour,I ordered green but received blue. How do I return this?,Medium
+T96,Orders,Return label,Please send another copy of my return label. The first one is blank.,Medium
+T97,Orders,Damaged box,The outer box arrived crushed but the contents look fine. Please record this.,Medium
+T98,Orders,Missing item,One book is missing from the package. Could you check the packing list?,Medium
+T99,Orders,Delivery preference,Please change my recurring delivery from Tuesday to Thursday.,Medium
+T100,Orders,Cancel backorder,I no longer need the item on backorder. Can you cancel it?,Medium
+T101,Orders,Parcel missing,The package is marked delivered but nobody received it. It contains expensive equipment.,High
+T102,Orders,Stop dispatch,My order is going to the wrong address and the truck leaves in an hour.,High
+T103,Orders,Urgent delivery,My medication has not arrived and I run out tonight.,High
+T104,Orders,Late shipment,The order is five days late and we need the parts for today's repair.,High
+T105,Orders,Cannot print label,The courier is here and the shipping label will not download.,High
+T106,Orders,Paid order gone,My order disappeared after payment. I need to collect it today.,High
+T107,Orders,Delivery deadline,I cannot confirm the delivery slot and the booking closes in minutes.,High
+T108,Orders,Warehouse blocked,Our local warehouse cannot release today's paid orders. Other sites are fine.,High
+T109,Orders,Spoiled shipment,The refrigerated delivery is stuck at the depot and will spoil this evening.,High
+T110,Orders,Lost package,My valuable parcel has not moved for a week and the carrier cannot locate it.,High
+T111,Orders,Orders exposed,My order history includes private orders and addresses belonging to other buyers.,Critical
+T112,Orders,Dispatch outage,Every distribution centre has stopped shipping because the entire network is down.,Critical
+T113,Orders,Order data stolen,An attacker downloaded all customer addresses from our shipping account.,Critical
+T114,Orders,All orders gone,The complete order database disappeared from every warehouse after the update.,Critical
+T115,Orders,Delivery details leaked,Our parcel tracker is exposing customer phone numbers to the public.,Critical
+T116,Orders,Orders halted globally,No customer can submit an order at any store across the country.,Critical
+T117,Orders,Fulfillment shutdown,All warehouses are offline and every outgoing shipment has stopped.,Critical
+T118,Orders,Shipping account hacked,An unknown person is redirecting every delivery to a new address.,Critical
+T119,Orders,Customer information public,Anyone can read recipient names and street addresses without logging in.,Critical
+T120,Orders,Order fraud,Someone took over my shopping profile and keeps ordering phones using my credit.,Critical
+T121,Data,File types,Which spreadsheet formats can I import?,Low
+T122,Data,Archive policy,How long are archived records kept?,Low
+T123,Data,Storage usage,Where can I check how much storage is available?,Low
+T124,Data,Export settings,Is it possible to choose a different separator in a CSV file?,Low
+T125,Data,Sharing guide,Can you explain the difference between public and private links?,Low
+T126,Data,Backup instructions,Where can I find the guide to creating backups?,Low
+T127,Data,Report layout,How can I change the font size in a report?,Low
+T128,Data,Data security,Do you encrypt documents before saving them?,Low
+T129,Data,Easy import,The guide was helpful and my import went smoothly. Thank you.,Low
+T130,Data,Chart suggestion,Would you consider adding a chart download option?,Low
+T131,Data,Incomplete export,The CSV file is missing two columns but the records are visible online.,Medium
+T132,Data,Duplicate rows,Some contacts appear twice after import. I still have the original file.,Medium
+T133,Data,Date formatting,My downloaded report uses the wrong date format.,Medium
+T134,Data,Backup notification,I received no backup confirmation this week. The backup is listed in settings.,Medium
+T135,Data,Deleted folder,I removed one folder by mistake and need help finding it in the recycle bin.,Medium
+T136,Data,Sharing permission,Please remove one former colleague from my shared folder.,Medium
+T137,Data,Report preview,The chart is cut off in preview but the downloaded version is correct.,Medium
+T138,Data,Storage display,The usage meter still shows the old total after I removed large files.,Medium
+T139,Data,Partial sync,A few notes are missing on my tablet. They are available on my computer.,Medium
+T140,Data,Personal records,Please erase my saved personal details under the privacy policy.,Medium
+T141,Data,Payroll export blocked,I need to submit payroll today but the export fails every time.,High
+T142,Data,File inaccessible,I cannot open the only copy of the contract before our meeting in an hour.,High
+T143,Data,Report timeout,The financial report times out and we must submit it tonight.,High
+T144,Data,Backup restore failed,I need to restore a project for a client demo this afternoon and the restore button fails.,High
+T145,Data,Import blocked,Our team cannot upload the required file before today's deadline.,High
+T146,Data,Missing final draft,The latest version of my proposal has vanished just before submission.,High
+T147,Data,Urgent data recovery,I accidentally deleted an important document and need it for a hearing today.,High
+T148,Data,Download blocked,The export is stuck and I have no way to finish my shift report.,High
+T149,Data,Storage full,I cannot save my work and will lose it when the session expires in minutes.,High
+T150,Data,Folder access denied,The team cannot access the presentation for a meeting that starts now.,High
+T151,Data,Entire database deleted,All customer records were wiped and every backup is gone.,Critical
+T152,Data,Public data leak,Private reports are visible to users outside our organization.,Critical
+T153,Data,Files encrypted,A message demands money to decrypt all documents on the shared drive.,Critical
+T154,Data,Records exposed,I can see another user's private health information when I open my report.,Critical
+T155,Data,Total data loss,Our production database and its recovery snapshots have disappeared.,Critical
+T156,Data,Ransomware,Files on every computer have been locked and we are being asked to pay for a key.,Critical
+T157,Data,Unrestricted access,People without accounts can download confidential documents from our server.,Critical
+T158,Data,Data breach,The report contains bank details for hundreds of unrelated customers.,Critical
+T159,Data,Backups destroyed,All business records and recovery files have been erased from every device.,Critical
+T160,Data,Confidential records online,A search engine is showing private employee documents from our workspace.,Critical
+T161,Service,App compatibility,Does your app work on older Android tablets?,Low
+T162,Service,Browser support,Which browsers do you recommend?,Low
+T163,Service,Keyboard shortcuts,Can I open the search panel with the keyboard?,Low
+T164,Service,Feature request,Please consider adding a dark theme for the dashboard.,Low
+T165,Service,Language setting,How do I switch the app to French?,Low
+T166,Service,Office hours,When is phone support available on weekdays?,Low
+T167,Service,Excellent support,The technician was very patient and solved my problem. Thanks.,Low
+T168,Service,New layout,I love the new navigation. It makes finding settings easier.,Low
+T169,Service,Offline mode,Is there a way to use the app without an internet connection?,Low
+T170,Service,Status updates,Where do you post planned maintenance notices?,Low
+T171,Service,Display issue,The menu covers part of the page when I zoom in.,Medium
+T172,Service,Slow response,The dashboard takes a long time to load but eventually works.,Medium
+T173,Service,Notification error,I receive two reminders for each appointment.,Medium
+T174,Service,Mobile glitch,The screen freezes on my phone but I can use the desktop site.,Medium
+T175,Service,Search results,The search filters reset when I go back to the list.,Medium
+T176,Service,Broken link,The help page link opens a blank tab. I found the article through search.,Medium
+T177,Service,Calendar problem,The calendar shows the wrong time zone until I reload the page.,Medium
+T178,Service,App settings,My preferences are not saved when I restart the app.,Medium
+T179,Service,Print preview,The last line is missing from the preview. Printing still works.,Medium
+T180,Service,Video quality,The recording is blurry but I can hear the audio clearly.,Medium
+T181,Service,App crashes,The application closes on launch and I cannot begin my shift.,High
+T182,Service,Checkout blocked,My register cannot process a payment and there is a line of customers.,High
+T183,Service,Live session interrupted,The host controls stopped working during my event. I need help immediately.,High
+T184,Service,Booking failure,I cannot confirm a booking and the last slot expires in five minutes.,High
+T185,Service,No access to dashboard,My dashboard returns an error on every browser and I need it for work today.,High
+T186,Service,System keeps closing,I am unable to complete a single task because the app crashes every minute.,High
+T187,Service,Meeting access,I cannot join a call that has already started.,High
+T188,Service,Terminal down,My checkout terminal is offline and I have no spare device for today's sales.,High
+T189,Service,Deadline approaching,The submit button does nothing and the application closes at noon.,High
+T190,Service,No connection,My client disconnects immediately and I cannot serve the people waiting here.,High
+T191,Service,Platform outage,Every user worldwide is getting a server error and all operations have stopped.,Critical
+T192,Service,Website offline,The whole website is down and none of our customers can connect.,Critical
+T193,Service,Service unavailable,All regions are reporting HTTP 503 and the entire service is offline.,Critical
+T194,Service,Full system failure,Every team at every location is unable to use the platform.,Critical
+T195,Service,Server compromise,An attacker has control of our production servers and is changing the website.,Critical
+T196,Service,Network outage,All company sites have lost connectivity to the service at the same time.,Critical
+T197,Service,Global disruption,Nobody can open the app or the website anywhere in the country.,Critical
+T198,Service,Checkout unavailable,All transactions across every store have stopped due to a system failure.,Critical
+T199,Service,Service down,Every request to the production API returns a gateway error for all customers.,Critical
+T200,Service,Customer sessions mixed,People who sign in are being shown other users' private dashboards.,Critical
