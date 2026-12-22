@@ -38,7 +38,7 @@ def my_numbers(user: User = Depends(require_roles(ROLE_CUSTOMER)), db: Session =
 def safe_cell(value) -> str:
     """Spreadsheet programs run text that starts with = + - @ as a formula; a ticket subject is typed by a customer."""
     text = "" if value is None else str(value)
-    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+    return "'" + text if text.startswith(("\t", "\r", "\n")) or text.lstrip().startswith(("=", "+", "-", "@")) else text
 
 
 @router.get("/admin/export/tickets.csv")

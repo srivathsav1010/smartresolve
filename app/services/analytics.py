@@ -200,21 +200,24 @@ def overview(db: Session, days: int, tz_minutes: int, viewer: User) -> dict:
 
 def for_customer(db: Session, user: User) -> dict:
     mine = list(db.scalars(select(Ticket).where(Ticket.customer_id == user.id)))
-    ids = [t.id for t in mine]
+    ids = {t.id for t in mine}
     rated = {s.ticket_id for s in db.scalars(select(CsatSurvey).where(CsatSurvey.customer_id == user.id))}
-    first_reply = []
-    for t in mine:
-        msg = db.scalars(select(TicketMessage).where(TicketMessage.ticket_id == t.id, TicketMessage.author_type.in_(("ai", "agent")))
-                         .order_by(TicketMessage.id).limit(1)).first()
-        if msg is not None:
-            first_reply.append(_minutes(msg.created_at, t.created_at))
+    # Choose the first public reply by message ID, including when timestamps tie.
+    first_ids = (select(func.min(TicketMessage.id))
+                 .join(Ticket, Ticket.id == TicketMessage.ticket_id)
+                 .where(Ticket.customer_id == user.id, TicketMessage.author_type.in_(("ai", "agent")))
+                 .group_by(TicketMessage.ticket_id))
+    opened = {t.id: t.created_at for t in mine}
+    replies = db.execute(select(TicketMessage.ticket_id, TicketMessage.created_at)
+                         .where(TicketMessage.id.in_(first_ids)))
+    first_reply = [_minutes(when, opened[tid]) for tid, when in replies if tid in opened]
     return {
         "tickets": len(mine),
         "by_status": _sorted_counts(Counter(t.status for t in mine), ["open", "processing", "resolved_by_ai", "escalated", "resolved"]),
         "answered_by_ai": sum(1 for t in mine if t.status == "resolved_by_ai"),
         "resolved_by_agent": sum(1 for t in mine if t.status == "resolved"),
         "waiting_for_agent": sum(1 for t in mine if t.status == STATUS_ESCALATED),
-        "awaiting_your_rating": sum(1 for t in mine if t.status in RESOLVED and t.id in set(ids) and t.id not in rated),
-        "ratings_given": len(rated & set(ids)),
+        "awaiting_your_rating": sum(1 for t in mine if t.status in RESOLVED and t.id not in rated),
+        "ratings_given": len(rated & ids),
         "avg_first_reply_min": round(statistics.mean(first_reply), 1) if first_reply else None,
     }
