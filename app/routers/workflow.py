@@ -12,6 +12,7 @@ from app.models import (
 )
 from app.schemas import AgentIn, AgentOut, AgentReplyIn, AssignIn, MessageOut, NotificationOut
 from app.services import assignment, sla
+from app.services.copilot import sensitive_reply
 from app.services.assignment import STATUS_ESCALATED, STATUS_RESOLVED
 
 router = APIRouter(tags=["assignment and SLA"])
@@ -81,6 +82,8 @@ def agent_reply(
     ticket = _escalated_ticket(db, ticket_id)
     if user.role == ROLE_AGENT and ticket.assigned_agent_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This ticket is not assigned to you.")
+    if sensitive_reply(data.text):
+        raise HTTPException(422, "Remove sensitive values or requests for credentials, codes or full card numbers before sending.")
     msg = TicketMessage(ticket_id=ticket.id, author_type="agent", author_id=user.id, text=data.text.strip())
     db.add(msg)
     wf = db.get(TicketWorkflow, ticket.id)
