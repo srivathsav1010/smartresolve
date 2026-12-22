@@ -45,6 +45,14 @@ The assistant checks for explicit order-reference corrections in recent customer
 - In **Insights**, use **AI answer feedback** to explore rejection themes and compare confidence with observed acceptance. A reopen or a rating of 1 or 2 counts as rejection. Otherwise, explicit confirmation or a rating of 4 or 5 counts as acceptance. Unjudged answers are excluded from the gap. Check the sample size before interpreting it.
 - Mood and feedback are local indicators. They do not change priority, retrain the model or adjust the automatic answer threshold.
 
+## Agent copilot
+
+Open **Queue**, select a ticket and expand **Staff workspace**. The copilot reads customer messages and reopen reasons to identify topics, order references, reported charge status and missing details. The timeline also includes handoffs and recorded assignments. These are conversation signals. Billing and account records still require human verification.
+
+Resolved tickets show a **Resolution summary** with the recorded outcome and any pending work mentioned in the last reply. On open tickets, **Summarize conversation** shows key excerpts. For longer threads the configured Ollama model can select one middle excerpt from the opening request and up to 15 recent messages. Short conversations and failed selections use a structured summary covering the issue, latest customer update, support activity and outstanding concerns. Private staff notes are excluded. Masking covers common patterns only. Use synthetic data for demonstrations.
+
+In the reply editor, **Add follow-up** appends suggested questions when details are missing. **Preview tone** shows local phrasing or formatting changes before applying them. English pattern checks flag possible sensitive details, commitments and unresolved requests. Detected credential requests and sensitive values require correction in both the editor and the staff reply API. Other warnings remain advisory. Pattern checks can miss unfamiliar wording or flag benign text.
+
 ## Architecture
 
 A single FastAPI application serves the browser interface and API. The ticket pipeline runs locally, with Ollama providing optional text generation.
@@ -140,7 +148,7 @@ Run these commands in a second PowerShell window from the project root. The dash
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q tests
-node --test tests/dashboard.test.mjs
+node --test tests/dashboard.test.mjs tests/copilot.test.mjs
 .\.venv\Scripts\python.exe -m app.eval.block15
 .\.venv\Scripts\python.exe -m app.eval.run --csv eval/block10_final.csv --out data/eval/block10_final
 ```

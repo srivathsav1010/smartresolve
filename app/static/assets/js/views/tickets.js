@@ -1,3 +1,4 @@
+import { caseGuide, replyGuide } from "./copilot.js";
 import { writingCounter, ticketFan, scorePercent, h, icon, api, session, toast, openDialog, confirmDialog, field, emptyState, loadingBlock, banner, timeAgo, fullTime, statusTag, statusLabel, priorityChip, slaText, minsText, initials, plural, debounce, PRIORITY_RANK } from "../core.js";
 
 // Only number consecutive instructions. Keep qualifications and policy text separate.
@@ -25,7 +26,7 @@ const CITE = /\s*[\[(]\s*KB[-\s]?\d+(?:\s*[,;]\s*(?:KB[-\s]?)?\d+)*\s*[\])]/gi;
    Used by the staff desk (beside the queue) and by the customer ticket page.
    ===================================================================== */
 // Keep private inputs outside the customer thread and the public reply form.
-function staffWorkspace(id, onTags) {
+function staffWorkspace(id, guide, onTags) {
   const url = "/tickets/" + id + "/workspace";
   const summary = h("summary", "Staff workspace");
   const requests = h("div");
@@ -53,7 +54,7 @@ function staffWorkspace(id, onTags) {
   }
   const panel = h("details", { class: "staff-work" }, summary,
     h("div", { class: "staff-body" }, h("p", { class: "small muted" }, "Staff only. Excerpts come from the conversation and may be shortened."),
-      requests, brief, history, notice, h("h3", "Tags"), tags, editor("tag", "Add tag", "e.g. billing review"),
+      guide.panel, requests, brief, history, notice, h("h3", "Tags"), tags, editor("tag", "Add tag", "e.g. billing review"),
       h("h3", "Related tickets"), links, editor("link", "Link ticket", "Same customer, e.g. #52"),
       h("h3", "Private notes"), editor("note", "Save note", "Visible to staff only. Leave out sensitive details."), notes));
   function show(data) {
@@ -123,7 +124,8 @@ export function ticketDetail({ container, id, onChanged, back }) {
   let ticket = null, alive = true, pollTimer = null, composerKey = "", latestCustomerId = null, draftNote = null;
   const headEl = h("div", { class: "ticket-head" }), mainEl = h("div"), sideEl = h("aside", { class: "side", "aria-label": "Ticket details" });
   const threadEl = h("div", { class: "thread", "aria-live": "polite" }), actionEl = h("div"), composerHost = h("div");
-  const workspace = staff ? staffWorkspace(id, tags => {
+  const guide = staff ? caseGuide(id) : null;
+  const workspace = staff ? staffWorkspace(id, guide, tags => {
     if (alive && ticket) { ticket.tags = tags; onChanged?.(ticket); }
   }) : null;
   if (workspace) mainEl.appendChild(workspace.panel);
@@ -184,6 +186,7 @@ export function ticketDetail({ container, id, onChanged, back }) {
     previousMessages = new Set(msgs.map(m => m.id));
     paintActions(msgs);
     if (staff) {
+      guide.update(t, msgs);
       workspace.update(me.role === "admin" || t.assigned_agent_id === me.id);
       paintSide(); paintComposer(msgs);
     }
@@ -412,8 +415,10 @@ export function ticketDetail({ container, id, onChanged, back }) {
     const ta = h("textarea", { class: "textarea text", id: "reply-text", maxlength: 5000, placeholder: "Write your reply to the customer", "aria-label": "Your reply" });
     const note = h("span", { class: "small muted", role: "status" });
     draftNote = note;
+    const checks = replyGuide(ta, guide);
     const count = writingCounter(ta);
     function resizeReply(event) {
+      checks.refresh();
       if (!event) count.update();
       ta.style.height = "auto";
       ta.style.height = ta.scrollHeight + "px";
@@ -424,6 +429,7 @@ export function ticketDetail({ container, id, onChanged, back }) {
       // Inserting a saved reply can exceed the native typing limit.
       if (ta.value.length > ta.maxLength) { ta.focus(); return; }
       const btn = ev.currentTarget;
+      if (!await checks.approve(resolve) || !ta.isConnected || btn.disabled) return;
       const controls = [...composerHost.querySelectorAll("button, select, textarea")].filter(el => !el.disabled);
       controls.forEach(el => { el.disabled = true; });
       btn.setAttribute("aria-busy", "true");
@@ -431,7 +437,7 @@ export function ticketDetail({ container, id, onChanged, back }) {
       try { await api("/tickets/" + t.id + "/reply", { method: "POST", body: JSON.stringify({ text, resolve }) });
             ta.value = ""; resizeReply(); note.textContent = ""; toast(resolve ? "Reply sent and ticket #" + t.id + " resolved." : "Reply sent on ticket #" + t.id + "."); await load(false); }
       catch (e) { note.className = "small err-text"; note.textContent = e.message; toast("Reply not sent: " + e.message, "err"); }
-      finally { controls.forEach(el => { el.disabled = false; }); btn.removeAttribute("aria-busy"); }
+      finally { controls.forEach(el => { el.disabled = false; }); checks.refresh(); btn.removeAttribute("aria-busy"); }
     };
     const useDraft = (d, from) => { if (d && !d.no_answer && d.text) { ta.value = formatSteps((d.agent_text || d.text).replace(CITE, "").trim()); resizeReply(); note.className = "small muted"; note.textContent = from + " Edit it before sending."; return true; } return false; };
     const gen = h("button", { class: "btn outline sm", type: "button", onclick: async () => {
@@ -468,7 +474,7 @@ export function ticketDetail({ container, id, onChanged, back }) {
     composerHost.classList.remove("pinned");
     composerHost.appendChild(h("section", { class: "composer", "aria-label": "Reply to customer" },
       h("div", { class: "editor-heading" }, h("label", { for: ta.id, class: "reply-label" }, "Reply to customer"), pin, expand), ta, count.el,
-      h("div", { class: "bar reply-tools" }, sel, gen), note, h("div", { class: "reply-actions" },
+      h("div", { class: "bar reply-tools" }, sel, gen), checks.panel, note, h("div", { class: "reply-actions" },
       h("button", { class: "btn outline", onclick: send(false) }, icon("send", 15), "Send reply"), h("button", { class: "btn", onclick: send(true) }, icon("check", 15), "Send and resolve"))));
     if (customerId) {
       note.textContent = "Review the latest customer reply before drafting.";
