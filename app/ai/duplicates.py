@@ -89,10 +89,14 @@ _REF = re.compile(r"\border\b\s*(?:(?:id|number|reference|ref|no\.?)(?=\s|[:#])\
 _DEST = re.compile(r"\b(?:ship(?:ping)?|deliver(?:y)?)\s+(?:products?\s+)?to\s+(?:the\s+)?([a-z]+)\b", re.I)
 
 
+def order_references(text):
+    return set(_REF.findall(text.casefold()))
+
+
 def signature(subject, description):
     text = ticket_text(subject, description).casefold()
     labels = set(analyze(subject, description)["labels"]) - {"Complaint"}
-    return set(_REF.findall(text)), set(_DEST.findall(text)), labels
+    return order_references(text), set(_DEST.findall(text)), labels
 
 
 def compatible(left, right):

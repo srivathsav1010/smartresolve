@@ -166,7 +166,7 @@ export function ticketDetail({ container, id, onChanged, back }) {
       h("div", { class: "muted small" }, "Ticket #" + t.id + " opened " + timeAgo(t.created_at)),
       h("h1", t.subject),
       h("div", { class: "facts-inline" }, statusTag(t.status), staff ? priorityChip(t.priority) : null,
-        staff && t.sentiment ? h("span", { class: "small sent-" + t.sentiment }, "Mood: " + t.sentiment.toLowerCase()) : null));
+        staff && t.sentiment ? h("span", { class: "small sent-" + t.sentiment }, "Opening mood: " + t.sentiment.toLowerCase()) : null));
     threadEl.replaceChildren(msgNode("customer", staff ? "Customer" : "You", t.created_at, t.description, h("span", { class: "avatar" }, staff ? "C" : initials(me.name))));
     for (const m of msgs) {
       if (!staff && (m.system_event === "handoff" || m.system_event === "confirmed")) continue;
@@ -293,7 +293,7 @@ export function ticketDetail({ container, id, onChanged, back }) {
     sideEl.replaceChildren();
     const dl = h("dl", { class: "facts" });
     const row = (k, v) => { dl.append(h("dt", k), h("dd", v)); };
-    row("Priority", priorityChip(t.priority)); row("Mood", t.sentiment ? h("span", { class: "sent-" + t.sentiment }, t.sentiment) : "Pending");
+    row("Priority", priorityChip(t.priority)); row("Opening mood", t.sentiment ? h("span", { class: "sent-" + t.sentiment }, t.sentiment) : "Pending");
     row("Topic", t.category || "Not set"); row("Assigned to", t.assigned_agent_name || (t.status === "escalated" ? "Nobody yet" : "Not needed"));
     row("Opened", fullTime(t.created_at));
     sideEl.appendChild(h("div", { class: "block" }, h("h2", "Details"), dl));

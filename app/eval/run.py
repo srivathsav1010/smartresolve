@@ -14,7 +14,6 @@ import csv
 import itertools
 import json
 import os
-import tempfile
 import time
 from pathlib import Path
 
@@ -157,14 +156,8 @@ def eval_gate(rows, limit, kb_path):
     from sqlalchemy.orm import sessionmaker
 
     from app import models  # noqa: F401
-    from app.ai import gate
-    from app.ai.embeddings import get_embedder
-    from app.ai.grounding import groundedness
-    from app.ai.llm import LLMUnavailable, get_llm
-    from app.ai.rag import draft_reply
-    from app.ai.triage import triage_ticket
+    from app.ai.llm import get_llm
     from app.database import Base
-    from app.kb import store
 
     status = get_llm().status()
     if not (status["reachable"] and status["installed"]):
@@ -172,10 +165,25 @@ def eval_gate(rows, limit, kb_path):
     todo = [r for r in rows if r["gate_expect"]][: limit or None]
     if not todo:
         return None
-    tmp = tempfile.mkdtemp(prefix="smartresolve_eval_")
-    eng = create_engine(f"sqlite:///{tmp}/eval.db")
-    Base.metadata.create_all(eng)
-    db = sessionmaker(bind=eng)()
+    eng = create_engine("sqlite://")
+    try:
+        Base.metadata.create_all(eng)
+        with sessionmaker(bind=eng)() as db:
+            return _evaluate_replies(db, todo, kb_path)
+    finally:
+        eng.dispose()
+
+
+def _evaluate_replies(db, todo, kb_path):
+    from app import models
+    from app.ai import gate
+    from app.ai.embeddings import get_embedder
+    from app.ai.grounding import groundedness
+    from app.ai.llm import LLMUnavailable, get_llm
+    from app.ai.rag import draft_reply
+    from app.ai.triage import triage_ticket
+    from app.kb import store
+
     articles = json.loads(Path(kb_path).read_text(encoding="utf-8"))
     store.add_articles(db, articles, source="eval")
     emb = get_embedder()
@@ -314,7 +322,7 @@ def report(csv_path, rows, tri, dup, gate_res):
     L += ["## Limits", "",
           "- Labels are one person's judgement; priority in particular is subjective.",
           "- The gate threshold (0.70), grounding rule and duplicate threshold were tuned on small hand-picked samples.",
-          "- Grounding cannot detect a wrong unit (weeks vs days). Replies are different on every run, so gate numbers vary a little between runs.",
+          "- Duration checks cover common unit mismatches but cannot verify every claim. Replies are different on every run, so gate numbers vary a little between runs.",
           "- Passing here does not guarantee correct behaviour on tickets unlike these. Re-run on your own tickets before trusting it."]
     return "\n".join(L)
 

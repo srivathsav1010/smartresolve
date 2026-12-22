@@ -1,5 +1,7 @@
 # SmartResolve
 
+**Version 1.1.0** · Local support desk for Windows laptops
+
 **A local AI support desk that shows agents why a ticket was answered or escalated.**
 
 SmartResolve helps a support team decide which requests need a person. It retrieves approved articles, drafts a response and checks whether the articles support the answer. When a request needs human judgment, the agent gets the conversation, any available draft and a first-reply deadline.
@@ -105,7 +107,7 @@ The final evaluation used **24 synthetic tickets**, six per priority level. The 
 
 ## Run locally
 
-Use Python 3.11 or 3.12. These commands use Windows PowerShell. The basic setup supports ticket workflows without downloading a language model.
+Use Python 3.12 and Windows PowerShell. The basic setup supports ticket workflows without downloading a language model. The bundled priority model requires scikit-learn 1.9.1.
 
 ```powershell
 git clone https://github.com/srivathsav1010/smartresolve.git
@@ -142,6 +144,21 @@ ollama pull qwen2.5:3b
 
 Check [active engines](http://127.0.0.1:8000/health), [model availability](http://127.0.0.1:8000/health/llm) and the [interactive API reference](http://127.0.0.1:8000/docs).
 
+### Local API
+
+The running server provides [interactive API docs](http://127.0.0.1:8000/docs) and the [OpenAPI schema](http://127.0.0.1:8000/openapi.json). Sign in through POST /auth/login with a demo email and password. Use the returned access token in the Authorize dialog. Keep it out of screenshots and version control.
+
+| Endpoint | Access | Purpose |
+| --- | --- | --- |
+| GET /health | Public | Version and active inference engines |
+| GET /tickets | Staff | Team queue |
+| GET /tickets/mine | Customer | Personal tickets |
+| GET /analytics/mine | Customer | Personal ticket statistics |
+| GET /analytics/overview | Staff | Team metrics and feedback |
+| GET /tickets/{ticket_id}/copilot | Staff | Case summary and timeline |
+| POST /tickets/{ticket_id}/reply | Assigned agent or admin | Reply to an escalated ticket and optionally resolve it |
+| GET /admin/export/tickets.csv | Admin | Download team ticket metadata |
+
 ## Tests and reproducibility
 
 Run these commands in a second PowerShell window from the project root. The dashboard tests require Node.js. For comparable evaluation results, enable the local models and load the sample articles first.
@@ -156,6 +173,19 @@ node --test tests/dashboard.test.mjs tests/copilot.test.mjs
 Inspect the generated report for fallback engines or skipped checks. Review generated answers against the source articles even when the routing decision matches the label.
 
 See the [development notes](docs/DEVELOPMENT.md) for training commands, experiment history and troubleshooting.
+
+## GitHub Actions and local checks
+
+Run the smoke test from the project root. It seeds a temporary database, imports the sample knowledge base and checks the web page, API schema, priority model, sign-in and role permissions. It leaves your working database alone.
+
+~~~powershell
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe scripts\smoke.py
+~~~
+
+The [SmartResolve checks workflow](.github/workflows/ci.yml) runs on branch pushes, pull requests and manual runs. It uses Windows, Python 3.12 and Node.js 24. It checks dependencies, runs Python and JavaScript tests, verifies the offline AI benchmark and runs the smoke test. No deployment or packaging step runs.
+
+Open [Actions](https://github.com/srivathsav1010/smartresolve/actions) to inspect each check. The optional PyTorch test and live Ollama evaluation belong to the full local setup.
 
 ## License
 

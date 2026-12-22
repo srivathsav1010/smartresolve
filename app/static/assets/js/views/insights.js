@@ -93,7 +93,7 @@ function reviewPanel(review) {
   const link = (t, reason) => h("a", { href: "#/queue/" + t.id },
     h("b", "#" + t.id + " " + t.subject), reason ? h("span", { class: "small muted" }, reason) : null);
   const deadlines = review.deadlines.map(t => link(t, t.state === "breached"
-    ? Math.ceil(Math.abs(t.minutes_left)) + " min overdue" : Math.ceil(t.minutes_left) + " min left"));
+    ? minsText(Math.ceil(Math.abs(t.minutes_left))) + " overdue" : minsText(Math.ceil(t.minutes_left)) + " left"));
   const topics = review.coverage.map(group => h("details", {},
     h("summary", group.topic + " (" + group.count + ")"), group.samples.map(t => link(t))));
   return h("section", { class: "section" }, h("h2", "Tickets to review"),

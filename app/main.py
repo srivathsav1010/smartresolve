@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app import __version__
 from app.database import init_db
 from app.routers import collaboration, admin, analytics, auth, drafts, engage, gate, kb, tickets, triage, workflow
 
@@ -47,7 +48,16 @@ async def lifespan(_: FastAPI):
     task.cancel()
 
 
-app = FastAPI(title="SmartResolve", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="SmartResolve", version=__version__, lifespan=lifespan)
+
+# Private API responses must not survive a change of account on a shared laptop.
+@app.middleware("http")
+async def private_responses(request, call_next):
+    response = await call_next(request)
+    if "authorization" in request.headers or request.url.path.startswith("/auth/"):
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
+
 
 app.include_router(auth.router)
 app.include_router(tickets.router)
@@ -91,6 +101,7 @@ def health():
     return {
         "status": "ok",
         "module": 9,
+        "version": __version__,
         "priority_engine": get_priority_service().name,
         "sentiment_engine": get_sentiment_service().name,
         "embedding_engine": get_embedder().name,
@@ -102,4 +113,5 @@ def health_llm():
     """Is Ollama running and is the model installed? (Does not generate anything.)"""
     from app.ai.llm import get_llm
 
-    return get_llm().status()
+    info = get_llm().status()
+    return {key: info[key] for key in ("reachable", "installed", "model") if key in info}

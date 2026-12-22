@@ -4,7 +4,7 @@ import re
 
 from sqlalchemy import select
 
-from app.ai.duplicates import signature
+from app.ai.duplicates import order_references
 from app.ai.intents import analyze
 from app.models import AuditLog, User
 
@@ -59,7 +59,7 @@ def case_context(ticket, messages):
         for topic in analyze("", text)["labels"]:
             if topic in _ACTIONS and topic not in topics:
                 topics.append(topic)
-        for ref in sorted(signature("", text)[0]):
+        for ref in sorted(order_references(text)):
             if ref not in refs:
                 refs.append(ref)
         # A later clarification can supersede an earlier report of a pending charge.
@@ -114,7 +114,7 @@ def timeline(db, ticket, messages):
             label = "Customer confirmed resolution"
         if label:
             events.append((m.created_at, label))
-    assigned = False
+    assignments = []
     rows = db.execute(select(AuditLog.created_at, AuditLog.detail)
                       .where(AuditLog.action == "ticket_assigned", AuditLog.created_at >= ticket.created_at)
                       .order_by(AuditLog.id))
@@ -126,8 +126,10 @@ def timeline(db, ticket, messages):
         if not isinstance(entry, dict) or entry.get("ticket_id") != ticket.id:
             continue
         uid = entry.get("agent_id")
-        agent = db.get(User, uid) if isinstance(uid, int) else None
-        events.append((when, ("Reassigned to " if assigned else "Assigned to ") +
-                       (agent.name if agent else "support")))
-        assigned = True
+        assignments.append((when, uid if isinstance(uid, int) else None))
+    if assignments:
+        ids = {uid for _, uid in assignments if uid is not None}
+        names = dict(db.execute(select(User.id, User.name).where(User.id.in_(ids))).all())
+        for index, (when, uid) in enumerate(assignments):
+            events.append((when, ("Reassigned to " if index else "Assigned to ") + names.get(uid, "support")))
     return [{"at": at, "label": label} for at, label in sorted(events, key=lambda e: e[0].replace(tzinfo=None))]

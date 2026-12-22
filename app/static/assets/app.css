@@ -248,7 +248,7 @@ dialog.dlg::backdrop { background: rgba(19, 16, 24, .5); }
 .toasts { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 60; width: min(440px, calc(100vw - 24px)); pointer-events: none; }
 .toast { pointer-events: auto; background: var(--ink); color: var(--paper); padding: 11px 14px; border-radius: var(--r); box-shadow: var(--shadow-pop); display: flex; gap: 10px; align-items: flex-start; animation: rise .18s ease-out; }
 .toast.err { background: var(--p-critical); color: #fff; } :root[data-theme="dark"] .toast.err { color: #111F32; }
-.toast button { margin-left: auto; border: 0; background: none; color: inherit; cursor: pointer; opacity: .8; padding: 0 2px; }
+.toast button { min-width: 28px; min-height: 28px; margin-left: auto; border: 0; background: none; color: inherit; cursor: pointer; opacity: .8; padding: 0 2px; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---------- sign in ---------- */
@@ -786,7 +786,7 @@ body:has(.portal) {
   .desk .ticket.reading { grid-template-columns: minmax(0,1fr); max-width: 910px; }
   .ticket-head > button { float: right; margin-left: 12px; }
   .pinned { position: sticky; bottom: 10px; z-index: 2; }
-  .pinned .composer { box-shadow: var(--shadow-pop); border-color: var(--brand); }
+  .pinned .composer { max-height: calc(100dvh - 110px); overflow-y: auto; overscroll-behavior: contain; box-shadow: var(--shadow-pop); border-color: var(--brand); }
 }
 .editor-heading { display: flex; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
 .editor-heading .reply-label { margin: 0 auto 0 0; }
@@ -939,7 +939,7 @@ body:has(.portal) {
 .staff-form:has(textarea) { flex-direction: column; align-items: end; }
 .private-notes { max-height: 300px; overflow-y: auto; }
 .private-notes p { white-space: pre-wrap; }
-.staff-body [role=status]:not(:empty) { margin-top: 10px; color: var(--brand); font-weight: 600; }
+.staff-body > [role=status]:not(:empty) { margin-top: 10px; color: var(--brand); font-weight: 600; }
 .review-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,270px),1fr)); gap: 14px; margin-top: 14px; }
 .review-card { min-width: 0; padding: 18px; border: 1px solid var(--rule); border-radius: var(--r-lg); background: var(--panel); box-shadow: var(--lift); }
 .review-card h3 { display: flex; justify-content: space-between; margin-bottom: 8px; }
