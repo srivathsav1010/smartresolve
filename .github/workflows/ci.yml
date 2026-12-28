@@ -37,6 +37,6 @@ jobs:
       - name: Run dashboard and copilot tests
         run: node --test tests/dashboard.test.mjs tests/copilot.test.mjs
       - name: Verify offline AI benchmark
-        run: python -m app.eval.block15
+        run: python -m app.eval.block18
       - name: Check startup and role permissions
         run: python scripts/smoke.py

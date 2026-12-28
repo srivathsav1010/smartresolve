@@ -58,5 +58,145 @@
     "title": "Returning or exchanging a product",
     "content": "Demo content. Items can be returned within 30 days in their original packaging. Start the return from your order page and print the prepaid label. When the item reaches our warehouse, the refund or exchange is processed within 5 business days.",
     "category": "Returns and Exchanges"
+  },
+  {
+    "title": "Find my previous support tickets",
+    "content": "Demo content. Open My tickets in the customer workspace. Select a ticket to read the original request and its replies.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "Add information to an open support ticket",
+    "content": "Demo content. Open the ticket in My tickets. While the ticket is with a support agent, enter the new details under Reply to support and choose Send reply.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "Ask a person to review an assistant answer",
+    "content": "Demo content. Open the assistant answer in My tickets. Choose No, send it to a person and confirm the handoff in the dialog.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "Reopen a resolved support ticket",
+    "content": "Demo content. Open the resolved ticket in My tickets. Choose the reopen option and explain what remains unresolved. Confirm with Reopen ticket.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "Rate a support answer and leave feedback",
+    "content": "Demo content. Open the answered ticket in My tickets. Select a rating from 1 to 5, add an optional comment and choose Send rating. A rating of 1 is poor and 5 is excellent.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "Change a previously submitted rating",
+    "content": "Demo content. Open the rated ticket in My tickets. Select a different rating or edit the comment and choose Update rating.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "Check notifications for a ticket reply",
+    "content": "Demo content. Select the bell in the workspace header to see recent notifications. Open My tickets to read the complete conversation.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "What does With a support agent mean?",
+    "content": "Demo content. With a support agent means the request is waiting for human assistance. Check the existing conversation in My tickets for updates.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "Keep private details out of support messages",
+    "content": "Demo content. Leave passwords, verification codes and full payment card numbers out of support tickets. Use an order reference to identify a purchase.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "Verify a replacement email address",
+    "content": "Demo content. Enter the new address under Account Settings, Profile, Change email. Confirm the change using the verification code sent to the new address.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "Order history after an email change",
+    "content": "Demo content. Changing the account email keeps the existing order history attached to the same account.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "Annual limit on email address changes",
+    "content": "Demo content. You can change your account email address up to three times per year.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "Account locked after failed password attempts",
+    "content": "Demo content. After 5 failed attempts the account is locked for 15 minutes. Wait for the lock to expire before trying again.",
+    "category": "Technical Support"
+  },
+  {
+    "title": "Which password reset link should I use?",
+    "content": "Demo content. Use the most recent reset link. Each new password reset request cancels the previous link.",
+    "category": "Technical Support"
+  },
+  {
+    "title": "Reset link sent to the wrong inbox",
+    "content": "Demo content. Check that the address you entered matches your registered email. Check the spam or junk folder in that inbox.",
+    "category": "Technical Support"
+  },
+  {
+    "title": "Clear the mobile application cache",
+    "content": "Demo content. On the phone open Settings, Apps, SmartResolve Demo, Storage and choose Clear cache.",
+    "category": "Technical Support"
+  },
+  {
+    "title": "Will reinstalling the mobile application erase my data?",
+    "content": "Demo content. Account data stays in your account when you uninstall and reinstall the mobile application.",
+    "category": "Technical Support"
+  },
+  {
+    "title": "Download a receipt for an individual purchase",
+    "content": "Demo content. Go to Orders and open the relevant order. Select Download invoice to get the purchase record.",
+    "category": "Billing and Payments"
+  },
+  {
+    "title": "Find monthly subscription invoices",
+    "content": "Demo content. Open Account Settings and select Billing history to view monthly subscription invoices.",
+    "category": "Billing and Payments"
+  },
+  {
+    "title": "Correct a company name or tax number on an invoice",
+    "content": "Demo content. Reply with the order number and the corrected company name or tax number so billing can review the invoice.",
+    "category": "Billing and Payments"
+  },
+  {
+    "title": "Refund eligibility for downloaded digital products",
+    "content": "Demo content. Digital products that have been downloaded or activated are not refundable.",
+    "category": "Billing and Payments"
+  },
+  {
+    "title": "Where does an approved refund go?",
+    "content": "Demo content. Approved refunds go back to the original payment method within 5 to 7 business days.",
+    "category": "Billing and Payments"
+  },
+  {
+    "title": "Access after cancelling a subscription",
+    "content": "Demo content. After cancellation you keep access until the end of the current billing period. Cancelling does not automatically refund the current period.",
+    "category": "Customer Service"
+  },
+  {
+    "title": "Find the shipment tracking link",
+    "content": "Demo content. Open your order confirmation email and follow the tracking link to view the latest delivery status.",
+    "category": "Returns and Exchanges"
+  },
+  {
+    "title": "Standard delivery time in business days",
+    "content": "Demo content. Standard delivery takes 3 to 7 business days. Check the tracking link in your confirmation email for the latest status.",
+    "category": "Returns and Exchanges"
+  },
+  {
+    "title": "Print a prepaid return label",
+    "content": "Demo content. Items can be returned within 30 days in their original packaging. Start the return from the order page and print the prepaid label.",
+    "category": "Returns and Exchanges"
+  },
+  {
+    "title": "Exchange processing after warehouse receipt",
+    "content": "Demo content. Once the item reaches the warehouse, the exchange is processed within 5 business days.",
+    "category": "Returns and Exchanges"
+  },
+  {
+    "title": "Find service restoration updates",
+    "content": "Demo content. Check the status page for the current incident and estimated recovery time. Updates for the same outage appear on that page.",
+    "category": "Service Outages and Maintenance"
   }
 ]

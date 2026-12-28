@@ -40,7 +40,7 @@ def test_immediately_no_longer_triggers_high_priority():
 
 # ---------- knowledge base store ----------
 def test_sample_articles_import_and_search_ranks_right_article_first(db_session, kb):
-    assert len(kb) == 12
+    assert len(kb) == 40
     top, score = store.search(db_session, "I was charged twice for my order", top_k=1)[0]
     assert "charge" in top.title.lower() and score > 0.2
     top, _ = store.search(db_session, "how do I change my email address", top_k=1)[0]
@@ -61,7 +61,7 @@ def test_search_with_empty_kb_and_other_engine(db_session, kb):
         a.model = "other-engine"
     db_session.commit()
     assert store.search(db_session, "anything") == []
-    assert store.reindex(db_session) == 12
+    assert store.reindex(db_session) == len(kb)
     assert store.search(db_session, "anything") != []
 
 
@@ -317,6 +317,11 @@ def test_cli_import_json_csv_search(monkeypatch, db_session, tmp_path, capsys):
     monkeypatch.setattr(cli, "init_db", lambda: None)
     monkeypatch.setattr(db_session, "close", lambda: None)
     cli.main(["import-json", str(SAMPLE)])
+    first = db_session.query(KBArticle).first()
+    first.content = "Staff correction"
+    db_session.commit()
+    cli.main(["import-json", str(SAMPLE)])
+    assert first.content == "Staff correction"
     csv_path = tmp_path / "t.csv"
     csv_path.write_text(
         "subject,answer,queue,language\nVPN down,Restart the VPN client and sign in again.,IT,en\n"
@@ -325,11 +330,11 @@ def test_cli_import_json_csv_search(monkeypatch, db_session, tmp_path, capsys):
     )
     cli.main(["import-csv", str(csv_path), "--title-col", "subject", "--content-col", "answer",
               "--category-col", "queue", "--language-col", "language", "--language", "en"])
-    assert db_session.query(KBArticle).count() == 13  # 12 sample + 1 (duplicate, German and empty rows skipped)
+    assert db_session.query(KBArticle).count() == 41  # 40 sample + 1 unique English row
     cli.main(["search", "vpn client restart"])
     assert "VPN down" in capsys.readouterr().out
     cli.main(["stats"])
-    assert "13 article(s)" in capsys.readouterr().out
+    assert "41 article(s)" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         cli.main(["import-csv", str(csv_path), "--title-col", "nope", "--content-col", "answer"])
 

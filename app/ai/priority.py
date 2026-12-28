@@ -201,7 +201,16 @@ _HYPOTHETICAL = re.compile(
     r"what happens when|what would happen|how to handle)\b"
 )
 _FUTURE_CONDITION = re.compile(r" (?:if (?:that|this|it) (?:ever )?happens|during a drill)\b")
+_UNRECOGNIZED_ACTIVITY = re.compile(
+    r"\b(?:i (?:dont|do not) recogni[sz]e (?:this |these |the |a )?"
+    r"(?:card transactions?|withdrawals?|purchases? on my (?:card|account)|logins? (?:to|on) my account)"
+    r"|(?:someone else|a stranger) (?:is using|used|has used) my (?:saved )?card"
+    r"|my (?:recovery email|password) (?:was|has been) changed,? (?:and )?i didnt (?:do|request) (?:it|this))\b"
+)
+
+
 _INCIDENT_REPORTS = (
+    _UNRECOGNIZED_ACTIVITY,
     _WRONG_PATIENT, _PAYOUT_DIVERSION, _PAYROLL_EXPOSURE,
     _ACCOUNT_ABUSE, _UNRECOGNIZED_PAYMENT, _DISPATCH_FAILURE, _SERVICE_FAILURE, _DESTROYED_DATA,
 )

@@ -97,13 +97,15 @@ def build_messages(subject: str, description: str, articles: list) -> list[dict]
 
 
 _ORDER_REF = re.compile(
-    r"\border\s*(?:reference|number|id|ref\.?|no\.?|#)\s*(?:is\b\s*)?[:#-]?\s*"
+    r"\border\b\s*(?:(?:reference|number|id|ref\.?|no\.?|#)\s*(?:is\b\s*)?[:#-]?\s*"
+    r"|(?=[a-z0-9-]*\d))"
     r"([a-z0-9][a-z0-9-]{2,29})\b(?![-/])", re.I,
 )
 
 
 def _order_refs(text: str) -> set[str]:
-    return {ref for ref in _ORDER_REF.findall(text) if re.search(r"\d", ref)}
+    refs = {ref.casefold(): ref for ref in _ORDER_REF.findall(text) if re.search(r"\d", ref)}
+    return set(refs.values())
 
 
 def _corrected_context(subject, description, previous, earlier, latest):

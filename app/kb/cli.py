@@ -18,6 +18,10 @@ from app.models import KBArticle
 def cmd_import_json(db, a):
     with open(a.path, encoding="utf-8") as f:
         items = json.load(f)
+    # Re-importing the expanded demo catalog must preserve staff edits.
+    if a.path.replace(chr(92), "/").split("/")[-1] == "sample_articles.json":
+        existing = {title.strip().casefold() for (title,) in db.query(KBArticle.title)}
+        items = [item for item in items if item["title"].strip().casefold() not in existing]
     saved = store.add_articles(db, items, source=f"json:{a.path.split(chr(92))[-1].split('/')[-1]}")
     print(f"Imported {len(saved)} article(s) from {a.path}.")
 

@@ -86,7 +86,9 @@ def top_matches(
 # Distinct references and destinations are stronger evidence than similar wording.
 _REF = re.compile(r"\border\b\s*(?:(?:id|number|reference|ref|no\.?)(?=\s|[:#])\s*)?(?:is\s+)?[:#-]?\s*"
                   r"(?=[a-z0-9-]*\d)([a-z0-9][a-z0-9-]{1,39})\b", re.I)
-_DEST = re.compile(r"\b(?:ship(?:ping)?|deliver(?:y)?)\s+(?:products?\s+)?to\s+(?:the\s+)?([a-z]+)\b", re.I)
+_DEST = re.compile(
+    r"\b(?:ship(?:ping)?|deliver(?:y)?)\s+(?:products?\s+)?to\s+(?:the\s+)?"
+    r"((?:(?:new|south|north|united|sri|san|hong)\s+)?[a-z]+)\b", re.I)
 
 
 def order_references(text):
@@ -96,7 +98,8 @@ def order_references(text):
 def signature(subject, description):
     text = ticket_text(subject, description).casefold()
     labels = set(analyze(subject, description)["labels"]) - {"Complaint"}
-    return order_references(text), set(_DEST.findall(text)), labels
+    destinations = {" ".join(place.split()) for place in _DEST.findall(text)}
+    return order_references(text), destinations, labels
 
 
 def compatible(left, right):

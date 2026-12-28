@@ -1,0 +1,97 @@
+id,task,text,other,expected
+R01,routing,An intruder hacked my account,,Customer Service
+R02,routing,Unauthorized payments today,,Customer Service
+R03,routing,I see unauthorised transactions,,Customer Service
+R04,routing,You debited me twice,,Billing and Payments
+R05,routing,Two posted charges for the same purchase,,Billing and Payments
+R06,routing,My card was rejected,,Billing and Payments
+R07,routing,Payment failed at checkout,,Billing and Payments
+R08,routing,Can I get my money back?,,Billing and Payments
+R09,routing,Can I get receipts for last month?,,Billing and Payments
+R10,routing,I am locked out,,Technical Support
+R11,routing,Password reset link expired,,Technical Support
+R12,routing,I can't access my account,,Technical Support
+R13,routing,Unable to login,,Technical Support
+R14,routing,End my monthly plan,,Customer Service
+R15,routing,Cancel the annual membership,,Customer Service
+R16,routing,Please update my registered email,,Customer Service
+R17,routing,Can I replace my account email?,,Customer Service
+R18,routing,My shipment is missing,,Returns and Exchanges
+R19,routing,Where is my package?,,Returns and Exchanges
+R20,routing,Exchange this item,,Returns and Exchanges
+R21,routing,Return my order for a refund,,Returns and Exchanges
+R22,routing,What are the shipping fees?,,General
+R23,routing,Do you deliver orders to Japan?,,General
+R24,routing,Which delivery destinations are available?,,General
+R25,routing,Change my email and cancel my plan,,multiple
+R26,routing,My card was declined and my parcel is late,,multiple
+R27,routing,Duplicate charge and password reset needed,,multiple
+R28,routing,Please issue an invoice and end my subscription,,multiple
+R29,routing,I need a refund and cannot log in,,multiple
+R30,routing,My account is hacked and my shipment is delayed,,multiple
+D11,compatible,Delivery to New York,Shipping to New Delhi,no
+D12,compatible,Delivery to United States,Delivery to United Kingdom,no
+D13,compatible,Delivery to South Korea,Delivery to South Africa,no
+D14,compatible,Delivery to New Zealand,Shipping to new zealand,yes
+D15,compatible,Deliver to London,Ship to London,yes
+D16,compatible,Duplicate charge order #1234,Charged twice order 1234,yes
+D17,compatible,Order number AB-999,Order ID AB-998,no
+D18,compatible,Order AB-119,Order ab-119,yes
+D19,compatible,Order no. 3509,Order ID 3509,yes
+D20,compatible,Order 233 and order 844,Order 844,no
+D21,compatible,Order 233 and order 844,Order 844 and order 233,yes
+D22,compatible,Order 203,Order status,no
+D23,compatible,Invoice for order 88,Payment failed for order 88,no
+D24,compatible,Card was declined,Payment failed,yes
+D25,compatible,Cannot sign in,Unable to log in,yes
+D26,compatible,Cancel my plan,Password reset,no
+D27,compatible,Change my email,Update my registered email,yes
+D28,compatible,Return my purchase,My shipment is missing,no
+D29,compatible,Duplicate charge,Please send a receipt,no
+D30,compatible,My account is hacked,Account compromised,yes
+P01,priority,I don't recognise this card transaction,,Critical
+P02,priority,Someone else used my saved card,,Critical
+P03,priority,My recovery email was changed and I didn't request it,,Critical
+P04,priority,A stranger reset my password,,Critical
+P05,priority,Our entire data is gone,,Critical
+P06,priority,A data breach was reported,,Critical
+P07,priority,Someone stole my account,,Critical
+P08,priority,The website is down,,Critical
+P09,priority,I see fraudulent activity,,Critical
+P10,priority,My card was used without permission,,Critical
+P11,priority,How do I avoid phishing emails?,,Low
+P12,priority,How can we prevent fraud?,,Low
+P13,priority,How do we spot scams?,,Low
+P14,priority,Can I submit a feature request?,,Low
+P15,priority,My payment failed,,High
+P16,priority,I cannot log in,,High
+P17,priority,My refund is overdue,,High
+P18,priority,The app closes immediately,,Medium
+P19,priority,What if someone else used my card?,,Medium
+P20,priority,The PDF preview is blurry,,Medium
+G01,gate,Could you confirm whether the payment completed?,Medium,escalate
+G02,gate,What is your tracking number?,Medium,escalate
+G03,gate,Please share your order number.,High,escalate
+G04,gate,Let us know which purchase is affected.,Low,escalate
+G05,gate,Your refund has been approved.,High,escalate
+G06,gate,The exchange was processed.,Medium,escalate
+G07,gate,Your cancellation is confirmed.,Medium,escalate
+G08,gate,We will refund this charge.,High,escalate
+G09,gate,Check your account settings.,Critical,escalate
+G10,gate,Use the latest reset link.,Low,auto_resolve
+G11,gate,Open your order and select Download invoice.,Medium,auto_resolve
+G12,gate,Open My tickets and choose a conversation.,Low,auto_resolve
+G13,gate,Check your spam folder.,Medium,auto_resolve
+G14,gate,Choose Update rating to change your feedback.,Low,auto_resolve
+G15,gate,Select the bell to see recent notifications.,Medium,auto_resolve
+G16,gate,,Medium,escalate
+S01,policy,The fee is 20%.,The fee is 10%.,no
+S02,policy,The fee is 10 percent.,The fee is 10%.,yes
+S03,policy,The rate is 1.5%.,The rate is 15%.,no
+S04,policy,You can return the item.,You cannot return the item.,no
+S05,policy,The products are refundable.,The products are non-refundable.,no
+S06,policy,The fees are refundable.,The fees aren't refundable.,no
+S07,policy,Items are not eligible.,Items are eligible.,no
+S08,policy,Refunds are not automatic.,Refunds are not automatic.,yes
+S09,policy,The discount is 5%.,The discount requires approval.,no
+S10,policy,You can print a label.,You can print a label.,yes
