@@ -39,6 +39,13 @@ def review_reason(reply: str, article: str) -> tuple[str, str] | None:
     """Conservative checks for known omissions. Grounding alone checks only claims made."""
     text = " ".join(reply.lower().split())
     source = " ".join(article.lower().split())
+    if re.search(r"\b(?:please |could you |can you |kindly )?(?:confirm|tell us|let us know|specify|clarify)"
+                 r"\s+(?:whether|which|if|when|what)\b|\b(?:what is|what['’]s|could you share)"
+                 r"\s+(?:your|the)\s+(?:order (?:id|reference|number)|tracking number)\b", text):
+        return "follow_up", "The customer needs to provide more information before resolution."
+    if re.search(r"\b(?:your |the )?(?:refund|cancellation|return|exchange) "
+                 r"(?:has been|was|is) (?:approved|issued|processed|completed|confirmed)\b", text):
+        return "follow_up", "Staff must verify the reported outcome before closing the case."
     if REFUND_PROMISE.search(text):
         return "follow_up", "A person must check refund eligibility before confirming a refund."
     if re.search(r"\b(?:reply (?:with|to us)|respond with|contact (?:our )?support|"

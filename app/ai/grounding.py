@@ -154,7 +154,9 @@ def lexical_check(sentence: str, vocab: set[str]) -> tuple[float, bool]:
 
 
 # Similar wording can conceal a reversed policy or a changed percentage.
-_POLICY_NEGATION = re.compile(r"\b(?:cannot|can't|never|not|prohibited|forbidden|won't)\b", re.I)
+_POLICY_NEGATION = re.compile(
+    r"\b(?:cannot|(?:ca|wo|do|does|is|are|should|must|could|would)n['’]t|never|not|"
+    r"prohibited|forbidden|non[- ]?refundable|ineligible)\b", re.I)
 _PERCENT = re.compile(r"(?<![\d.])\d+(?:\.\d+)?\s*(?:%|percent\b)", re.I)
 
 

@@ -119,6 +119,11 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
+To use the bundled Block 18 classifier, replace the Uvicorn command above with
+`.\.venv\Scripts\python.exe -m scripts.run_local --model improved`.
+It needs no training data or retraining. The original classifier remains the default.
+The improved model is distributed under [CC BY-NC 4.0](models/priority-improved.LICENSE) for noncommercial use with attribution.
+
 Open [SmartResolve](http://127.0.0.1:8000/) and select the workspace matching a [demo account](app/seed.py#L13-L18). Use separate browser profiles to try multiple roles at once.
 
 > **Local demo only.** The seed credentials are public. Use synthetic tickets and keep the demo bound to localhost. Review the [deployment considerations](docs/FINAL_REPORT.md) before handling real customer data.

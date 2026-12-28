@@ -13,6 +13,17 @@ CASES = Path(__file__).resolve().parents[2] / "eval" / "block15.csv"
 
 
 def predict(task, text, other):
+    if task == "priority":
+        from app.ai.priority import RulePriority
+        return RulePriority().predict(text)[0]
+    if task == "policy":
+        from app.ai.grounding import _policy_supported
+        return "yes" if _policy_supported(text, other) else "no"
+    if task == "gate":
+        from app.ai.gate import decide
+        return decide(top_score=1, embedder_kind="embedding", priority_confidence=1,
+                      final_priority=other, sentiment="Neutral", sentiment_confidence=1,
+                      grounding=1, has_draft=bool(text), reply=text, primary_article=text).decision
     if task == "compatible":
         return "yes" if compatible(signature(text, ""), signature(other, "")) else "no"
     if task == "routing":
