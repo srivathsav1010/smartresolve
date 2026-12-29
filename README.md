@@ -1,19 +1,34 @@
 # SmartResolve
 
-**Version 1.1.0** · Local support desk for Windows laptops
-
 **A local AI support desk that shows agents why a ticket was answered or escalated.**
 
-SmartResolve helps a support team decide which requests need a person. It retrieves approved articles, drafts a response and checks whether the articles support the answer. When a request needs human judgment, the agent gets the conversation, any available draft and a first-reply deadline.
+SmartResolve ranks incoming tickets, searches approved articles and checks the evidence behind a proposed answer. Customers can reopen an AI answer. Agents see the conversation, the decision behind the handoff and a first-reply deadline. Administrators manage team capacity and review which answers need attention.
 
-[Architecture](#architecture) · [Evaluation](#evaluation) · [Run locally](#run-locally) · [Demo walkthrough](docs/DEMO_CHECKLIST.md) · [MIT license](LICENSE)
+**Windows · Python 3.12 · FastAPI · SQLite · scikit-learn · JavaScript · Optional Ollama**
+
+[Run locally](#run-locally) · [Priority models](#priority-models) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Tests](#tests-and-reproducibility) · [License](#license)
+
+## Priority models
+
+All four [trained classifiers](models/) ship with the repository. Choose one with `--model`. The [quick start](#run-locally) uses **coverage** to demonstrate the latest changes. Omitting the flag selects **original**. Switching classifiers requires a restart and leaves previously saved priorities unchanged.
+
+| Launcher option | File | How it ranks a request |
+| --- | --- | --- |
+| `original` | [priority.joblib](models/priority.joblib) | Baseline TF-IDF features and logistic regression. |
+| `improved` | [priority-improved.joblib](models/priority-improved.joblib) | Weighted classifier trained on filtered English support tickets and project examples. |
+| `neighbors` | [priority-neighbors.joblib](models/priority-neighbors.joblib) | Blends the classifier's scores with votes from up to three similar training examples. Short requests and Critical predictions keep the classifier's scores. |
+| `coverage` | [priority-coverage.joblib](models/priority-coverage.joblib) | Adds a second, broader index when the first index finds no close match. It only reconsiders Low or Medium predictions on requests of at least 12 words. |
+
+The [neighbor search](app/ai/neighbor_priority.py) uses bundled training vectors. The [similar tickets panel](app/ai/duplicates.py) searches the local ticket history separately. A new installation can classify tickets before any customer history exists.
+
+The same [triage rules](app/ai/triage.py) apply across models. They consider active incidents, [business impact](app/ai/impact.py), deadlines and sentiment. A positive thank-you message can receive Low priority. Adding a report of unauthorized access prevents that adjustment. Neighbor votes cannot raise the confidence used to authorize an automatic reply.
 
 ## How SmartResolve handles three support requests
 
 | Customer request | Expected behavior | Why |
 | --- | --- | --- |
 | “How do I change and verify my email?” | Answer automatically when the checks pass | The sample article covers the steps, including verification. |
-| “Both charges have settled. Can you refund one?” | Send to billing for review | A relevant article can help draft a reply, but a refund decision needs follow-up. |
+| “Both charges have settled. Can you refund one?” | Check the payment details before deciding eligibility | A draft can explain the policy. A person must verify the transaction records. |
 | “Someone is making purchases with my account.” | Route to a person as Critical | Critical priority overrides the model's confidence. |
 
 These examples illustrate the routing policy. Actual responses depend on the installed models and available articles.
@@ -38,14 +53,20 @@ The staff workspace labels the original request using English phrase rules. For 
 
 Explicit destination enquiries route to General. Late or missing orders can still go to Returns and Exchanges. Routing applies to new assignments and leaves existing ticket history unchanged. The labels are suggestions, and the rules can miss paraphrases.
 
-The assistant checks for explicit order-reference corrections in recent customer updates. Automated answer checks compare policy negations and percentages with the closest source sentence. These checks cannot establish that a refund or cancellation occurred.
+### Try an order correction
+
+1. Report a duplicate charge and provide `Order FINAL-71234.` in a customer reply.
+2. Send `Order FINAL-71235.` as another update. **Draft with assistant** asks for clarification because two orders are now possible.
+3. Send `Correction, order FINAL-71235. Both transactions are completed. Neither transaction is pending.` Refresh the agent view and draft again. The copilot should show the corrected order and the customer's reported charge status.
+
+The assistant carries order and payment facts across agent replies. Changing the order clears the previous order's charge status until the customer confirms it again. Automated answer checks compare policy negations and percentages with the closest source sentence. These checks cannot establish that a refund or cancellation occurred.
 
 ## Reviewing support quality locally
 
 - In **Queue**, expand **Staff workspace** to compare the customer's opening mood with later messages and inspect up to three past resolutions. Examples come from the same customer's similar agent-resolved tickets with a rating of 4 or 5 or no rating. Review the excerpt before reusing any advice.
-- **Possible duplicate** is a suggestion. If either ticket mentions a recognized order reference, both must have the same references. Conflicting destinations or issue types also rule out a match. The queue and Insights filter older flags using these rules. Similar tickets remain visible for context and the audit history stays intact.
+- **Possible duplicate** is a suggestion. Recognized order references must match. Conflicting destinations, issue types or known charge states rule out a duplicate. A security training question and a reported account takeover can appear under **Similar tickets** without receiving a duplicate flag. The queue and Insights recheck older flags while preserving the audit history.
 - In **Insights**, use **AI answer feedback** to explore rejection themes and compare confidence with observed acceptance. A reopen or a rating of 1 or 2 counts as rejection. Otherwise, explicit confirmation or a rating of 4 or 5 counts as acceptance. Unjudged answers are excluded from the gap. Check the sample size before interpreting it.
-- Mood and feedback are local indicators. They do not change priority, retrain the model or adjust the automatic answer threshold.
+- The mood timeline starts with the opening sentiment saved during triage. Later updates use word-based estimates from customer replies and reopening reasons. These updates and feedback do not change the saved priority, retrain the model or adjust the automatic answer threshold.
 
 ## Agent copilot
 
@@ -63,19 +84,20 @@ A single FastAPI application serves the browser interface and API. The ticket pi
 flowchart TD
     UI["Customer · Agent · Admin"] --> API["FastAPI · Role-based access"]
     API --> DB[("SQLite via SQLAlchemy")]
-    API --> T["Ticket triage"]
-    T --> P["Priority and sentiment"]
-    T --> D["Similar ticket detection"]
-    T --> K["Knowledge base retrieval"]
-    K --> L["Local draft via Ollama"]
+    API --> T["Priority model · Sentiment · Impact rules"]
+    API --> D["Similar tickets and duplicate checks"]
+    D -. Staff context .-> C["Agent copilot · Reply safety · Resolution review"]
+    T --> M{"Critical or multiple requests?"}
+    M -->|Yes| H["Agent queue · Assignment and deadlines"]
+    M -->|No| K["Retrieve approved articles"]
+    K --> L["Direct article procedure or Ollama draft"]
     L --> G["Check claims against articles"]
-    P --> R{"Reply decision"}
-    D --> R
-    G --> R
-    L -. Model unavailable .-> H["Agent queue · Assignment and deadlines"]
+    G --> R{"Confidence and policy checks"}
+    L -. No usable draft .-> H
     R -->|Checks pass| A["Automatic answer"]
     R -->|Human review| H
     A -->|Customer reopens| H
+    H --> C
     A --> DB
     H --> DB
 ```
@@ -84,30 +106,36 @@ flowchart TD
 
 | Area | Implementation |
 | --- | --- |
-| [Triage](app/ai/triage.py) | Combines a TF-IDF and logistic regression priority classifier with incident rules. Sentiment uses RoBERTa when available, with a word-list fallback. |
-| [Retrieval](app/ai/rag.py) | Uses embeddings to find relevant articles. A [separate similarity check](app/ai/duplicates.py) flags possible duplicate tickets. |
-| [Reply decisions](app/ai/gate.py) | Weighs confidence and [article support](app/ai/grounding.py). The [pipeline](app/services/pipeline.py) preserves tickets and routes model outages to agents. |
+| [Triage](app/ai/triage.py) | Combines a selectable priority classifier with incident rules. Sentiment uses RoBERTa when available, with a word-list fallback. |
+| [Retrieval](app/ai/rag.py) | Searches articles using MiniLM embeddings or a local hashing fallback. A close match for a supported procedure can supply the answer directly. It still passes through the reply checks. |
+| [Reply decisions](app/ai/gate.py) | Weighs confidence and [article support](app/ai/grounding.py). For Critical and recognized multi-request tickets, the [pipeline](app/services/pipeline.py) starts the handoff before attempting a draft. |
 | [Assignment](app/services/assignment.py) | Considers agent skills and workload. [Deadline tracking](app/services/sla.py) monitors first replies. |
 | [Interface](app/static/assets/js/main.js) | Plain JavaScript modules and CSS provide role-specific navigation, keyboard shortcuts, responsive layouts and light or dark themes. |
 
 ## Evaluation
 
-The final evaluation used **24 synthetic tickets**, six per priority level. The labels were prepared before the final changes. The cases use familiar topics and have no independent human review.
+The [model comparison](scripts/evaluate_priority.py) runs all four classifiers on the same [40 synthetic support scenarios](eval/support_scenarios.csv). The first 20 are development cases and the remaining 20 form the reserved group. Each score counts exact priority matches. **Raw** uses the classifier alone. **Triage** adds the shared rules and transformer sentiment model.
 
-| Measure | Recorded result |
-| --- | ---: |
-| Priority classification | 20/24 (83.3%) |
-| Sentiment classification | 22/24 (91.7%) |
-| Critical cases identified | 6/6, with zero false Critical alerts |
-| Required handoffs completed | 12/12 |
+| Model | Development triage | Reserved raw | Reserved triage | Reserved triage macro F1 |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 15/20 | 3/20 | 12/20 (60%) | 0.528 |
+| Improved | 19/20 | 11/20 | 13/20 (65%) | 0.615 |
+| Neighbors | 19/20 | 10/20 | 12/20 (60%) | 0.565 |
+| Coverage | 19/20 | 10/20 | 12/20 (60%) | 0.565 |
 
-**Where it struggled.** The system assigned High priority to two routine questions and ranked two Medium requests as Low. Priority accuracy fell short of the 90% project target. Only 13 cases had reply-decision labels, and just one called for an automatic answer. This sample cannot establish general answer quality or production accuracy.
+**Improved** led the reserved group by one ticket. The broader coverage index produced no additional correct matches on this sample. Each ticket changes the score by five percentage points. These small synthetic groups cannot establish performance on real support traffic.
 
-[Inspect the evaluation cases](eval/block10_final.csv) · [Read the results and limitations](docs/FINAL_REPORT.md#block-10-final-validation)
+To reproduce the comparison, complete [Enable local AI](#enable-local-ai) first. The evaluator requires the transformer sentiment model and runs without Ollama. It prints `baseline` for original and `selected` for improved.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.evaluate_priority --split scenarios --neighbors --coverage
+```
+
+The [earlier 24-ticket evaluation](docs/FINAL_REPORT.md#block-10-final-validation) used a [different case set](eval/block10_final.csv). Its scores are historical and cannot be compared directly with this table.
 
 ## Run locally
 
-Use Python 3.12 and Windows PowerShell. The basic setup supports ticket workflows without downloading a language model. The bundled priority model requires scikit-learn 1.9.1.
+Use Windows PowerShell, Git and Python 3.12. The basic setup installs scikit-learn 1.9.1 and imports 40 sample articles. You can try the queue and classification without downloading a language model or retraining a classifier.
 
 ```powershell
 git clone https://github.com/srivathsav1010/smartresolve.git
@@ -116,13 +144,10 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m app.seed
 .\.venv\Scripts\python.exe -m app.kb.cli import-json kb\sample_articles.json
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m scripts.run_local --model coverage --offline
 ```
 
-To use the bundled Block 18 classifier, replace the Uvicorn command above with
-`.\.venv\Scripts\python.exe -m scripts.run_local --model improved`.
-It needs no training data or retraining. The original classifier remains the default.
-The improved model is distributed under [CC BY-NC 4.0](models/priority-improved.LICENSE) for noncommercial use with attribution.
+The launcher should print `Active priority model: coverage (priority-coverage.joblib)`. Add `--check` to test model loading without starting the server. The `--offline` flag limits Hugging Face model loading to the local cache. Without the optional models, the app uses word-based sentiment and hashing for retrieval. Requests that need generation go to staff if Ollama is unavailable.
 
 Open [SmartResolve](http://127.0.0.1:8000/) and select the workspace matching a [demo account](app/seed.py#L13-L18). Use separate browser profiles to try multiple roles at once.
 
@@ -136,7 +161,7 @@ Open [SmartResolve](http://127.0.0.1:8000/) and select the workspace matching a 
 
 ### Enable local AI
 
-For the full demo, install and start Ollama. Stop the app with Ctrl+C, then run the following from the repository root. The first run downloads model files.
+For the full demo, install and start Ollama. Stop the app with Ctrl+C, then run the following from the repository root with internet access. The first run downloads Qwen 2.5 3B for generation, RoBERTa for sentiment and MiniLM for semantic search. Reindexing updates the article and ticket vectors for the active embedding engine.
 
 ```powershell
 ollama pull qwen2.5:3b
@@ -144,10 +169,10 @@ ollama pull qwen2.5:3b
 .\.venv\Scripts\python.exe -m app.ai.warmup
 .\.venv\Scripts\python.exe -m app.kb.cli reindex
 .\.venv\Scripts\python.exe -m app.ai.reindex
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m scripts.run_local --model coverage --offline
 ```
 
-Check [active engines](http://127.0.0.1:8000/health), [model availability](http://127.0.0.1:8000/health/llm) and the [interactive API reference](http://127.0.0.1:8000/docs).
+Check [active engines](http://127.0.0.1:8000/health) for `tfidf-logreg-coverage+rules`, `transformer` and `all-MiniLM-L6-v2`. Check [Ollama availability](http://127.0.0.1:8000/health/llm) separately. Once the weights are cached, use just the last command to start the app again.
 
 ### Local API
 
@@ -166,22 +191,22 @@ The running server provides [interactive API docs](http://127.0.0.1:8000/docs) a
 
 ## Tests and reproducibility
 
-Run these commands in a second PowerShell window from the project root. The dashboard tests require Node.js. For comparable evaluation results, enable the local models and load the sample articles first.
+The latest local regression run passed **624 Python tests**, **24 JavaScript tests** and **123 offline benchmark cases**. The benchmark covers duplicate compatibility, mood, topics, routing, priority, reply decisions and policy checks. These counts measure expected behavior on specific cases. See [Evaluation](#evaluation) for classification accuracy.
+
+Run these commands in a second PowerShell window from the project root. The JavaScript tests use Node.js 24 in CI.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q tests
 node --test tests/dashboard.test.mjs tests/copilot.test.mjs
-.\.venv\Scripts\python.exe -m app.eval.block15
-.\.venv\Scripts\python.exe -m app.eval.run --csv eval/block10_final.csv --out data/eval/block10_final
+.\.venv\Scripts\python.exe -m app.eval.block18
+.\.venv\Scripts\python.exe -m scripts.run_local --model coverage --offline --check
 ```
 
-Inspect the generated report for fallback engines or skipped checks. Review generated answers against the source articles even when the routing decision matches the label.
-
-See the [development notes](docs/DEVELOPMENT.md) for training commands, experiment history and troubleshooting.
+For model experiments, see the [calibration check](scripts/check_calibration.py), [training data expansion](scripts/expand_priority.py) and [neighbor training script](scripts/train_neighbors.py). The `calibrated` and `expanded` launcher options require locally generated files in `data/phase18/`. Neither is needed for the four bundled models.
 
 ## GitHub Actions and local checks
 
-Run the smoke test from the project root. It seeds a temporary database, imports the sample knowledge base and checks the web page, API schema, priority model, sign-in and role permissions. It leaves your working database alone.
+Run the smoke test from the project root. It seeds a temporary database, imports the sample knowledge base and checks startup, the web page, API schema, sign-in and role permissions using the original, neighbors and coverage configurations. It leaves your working database alone.
 
 ~~~powershell
 .\.venv\Scripts\python.exe -m pip check
@@ -194,4 +219,8 @@ Open [Actions](https://github.com/srivathsav1010/smartresolve/actions) to inspec
 
 ## License
 
-SmartResolve is released under the [MIT License](LICENSE). The bundled [Newsreader](app/static/assets/fonts/LICENSE-newsreader.txt) and [Schibsted Grotesk](app/static/assets/fonts/LICENSE-schibsted-grotesk.txt) fonts retain their own licenses. Separately downloaded models are subject to their respective terms.
+The SmartResolve source code uses the [MIT License](LICENSE).
+
+The **improved, neighbors and coverage** classifiers use **CC BY-NC 4.0** for noncommercial use with attribution. They incorporate training data from Tobi-Bueck's *Customer Support Tickets*. Each notice records the source revision and processing steps. See the [improved](models/priority-improved.LICENSE), [neighbors](models/priority-neighbors.LICENSE) and [coverage](models/priority-coverage.LICENSE) notices.
+
+The bundled [Newsreader](app/static/assets/fonts/LICENSE-newsreader.txt) and [Schibsted Grotesk](app/static/assets/fonts/LICENSE-schibsted-grotesk.txt) fonts retain their own licenses. Separately downloaded models are subject to their respective terms.
