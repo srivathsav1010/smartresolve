@@ -71,7 +71,7 @@ function staffWorkspace(id, guide, onTags) {
     if (mood) history.append(h("h3", "Customer mood"),
       h("div", { class: "row wrap" }, h("b", mood.direction),
         mood.labels.map((label, index) => h("span", { class: "tag" }, (index ? "+" + index : "Start") + " " + label))),
-      h("p", { class: "small muted" }, "Word-based estimate from the opening request and customer updates. Priority stays unchanged."));
+      h("p", { class: "small muted" }, "The starting mood comes from ticket triage. Later moods are estimated from the customer's words. Priority stays unchanged."));
     history.append(h("h3", "Past resolutions"),
       h("p", { class: "small muted" }, examples.length
         ? "Similar cases for this customer. Check the original before using any advice."
@@ -121,7 +121,7 @@ function staffWorkspace(id, guide, onTags) {
 
 export function ticketDetail({ container, id, onChanged, back }) {
   const me = session.me, staff = me.role !== "customer";
-  let ticket = null, alive = true, pollTimer = null, composerKey = "", latestCustomerId = null, draftNote = null;
+  let ticket = null, alive = true, pollTimer = null, composerKey = "", latestTurnId = null, draftNote = null;
   const headEl = h("div", { class: "ticket-head" }), mainEl = h("div"), sideEl = h("aside", { class: "side", "aria-label": "Ticket details" });
   const threadEl = h("div", { class: "thread", "aria-live": "polite" }), actionEl = h("div"), composerHost = h("div");
   const guide = staff ? caseGuide(id) : null;
@@ -350,6 +350,11 @@ export function ticketDetail({ container, id, onChanged, back }) {
       if (!d.open || loaded) return; loaded = true; body.replaceChildren(loadingBlock(2));
       try {
         const g = await api("/tickets/" + t.id + "/gate"), sg = g.signals || {};
+        if (sg.score_skipped) {
+          body.replaceChildren(h("p", { class: "small decision-reason" }, g.reason),
+            h("p", { class: "small muted" }, "Sent directly to support. No automatic reply score was needed."));
+          return;
+        }
         const pctW = Math.min(100, Math.round(g.score * 100)), thr = Math.min(100, Math.round(g.threshold * 100));
         const evidence = sg.sentence_support || [];
         const supported = evidence.filter(x => x.supported).length;
@@ -370,8 +375,13 @@ export function ticketDetail({ container, id, onChanged, back }) {
           g.override ? h("p", { class: "small decision-reason" }, REASON[g.override] || g.reason) : h("p", { class: "small muted", style: { marginTop: "8px" } }, g.decision === "auto_resolve" ? "Confidence reached the threshold." : "Confidence was below the threshold."),
           h("dl", { class: "facts", style: { marginTop: "10px", fontSize: "13px" } },
             h("dt", "Article match"), h("dd", scorePercent(sg.top_similarity)),
+            ...(sg.classifier == null ? [] : [h("dt", "Priority confidence"), h("dd", scorePercent(sg.classifier))]),
             h("dt", "Reply backed by article"), h("dd", Math.round((sg.grounding || 0) * 100) + "%"),
             h("dt", "Mood penalty"), h("dd", scorePercent(sg.sentiment_penalty || 0))),
+          ...(sg.weights ? [h("p", { class: "small muted" },
+            "The score combines the scaled article match (" + scorePercent(sg.weights.retrieval) +
+            "), priority confidence (" + scorePercent(sg.weights.classifier) + ") and article support (" +
+            scorePercent(sg.weights.grounding) + "), then subtracts the mood penalty. Safety rules can still require a person.")] : []),
           ...(evidence.length ? [checks] : []));
       } catch (e) { body.replaceChildren(h("p", { class: "small muted" }, e.status === 404 ? "No decision was recorded for this ticket (an agent or admin may have handled it directly)." : e.message)); }
     });
@@ -401,11 +411,13 @@ export function ticketDetail({ container, id, onChanged, back }) {
     const t = ticket, mine = t.assigned_agent_id === me.id, can = t.status === "escalated" && (me.role === "admin" || mine);
     const reopened = msgs.findLast(m => m.reopen_reason != null);
     const key = [t.id, can, reopened?.id].join(":");
-    const customerId = msgs.findLast(m => m.author_type === "customer")?.id;
-    const changed = customerId !== latestCustomerId;
-    latestCustomerId = customerId;
+    const turn = msgs.findLast(m => m.author_type === "customer" || m.author_type === "agent" || m.reopen_reason != null);
+    const changed = turn?.id !== latestTurnId;
+    latestTurnId = turn?.id;
     if (key === composerKey) {
-      if (changed && draftNote) draftNote.textContent = "New customer reply. Review it before sending.";
+      if (changed && draftNote) draftNote.textContent = turn?.author_type === "agent"
+        ? "Agent reply recorded. Review the conversation before sending another reply."
+        : "New customer reply. Review it before sending.";
       return;
     }
     draftNote = null;
@@ -441,16 +453,21 @@ export function ticketDetail({ container, id, onChanged, back }) {
     };
     const useDraft = (d, from) => { if (d && !d.no_answer && d.text) { ta.value = formatSteps((d.agent_text || d.text).replace(CITE, "").trim()); resizeReply(); note.className = "small muted"; note.textContent = from + " Edit it before sending."; return true; } return false; };
     const gen = h("button", { class: "btn outline sm", type: "button", onclick: async () => {
-      const before = ta.value, requestedFor = latestCustomerId;
+      const before = ta.value, requestedFor = latestTurnId;
       if (before.trim() && !(await confirmDialog({ title: "Replace your reply?", message: "A new draft will replace the text in the reply box.", confirmLabel: "Draft replacement" }))) return;
       gen.disabled = true; gen.setAttribute("aria-busy", "true"); note.className = "small muted"; note.replaceChildren(h("span", { class: "spinner" }), " Drafting. The local model can take up to a minute.");
       try {
         const d = await api("/tickets/" + t.id + "/draft", { method: "POST" });
-        if (requestedFor !== latestCustomerId) { note.textContent = "New customer reply. Draft again to include it."; return; }
+        if (requestedFor !== latestTurnId) { note.textContent = "The conversation changed. Draft again to include the latest reply."; return; }
         if (ta.value !== before) { note.textContent = "Your edits were kept."; return; }
         if (!useDraft(d, "New draft from the assistant.")) note.textContent = d.reason || "The assistant found no answer in the knowledge base.";
       }
-      catch (e) { note.className = "small err-text"; note.textContent = e.message; } finally { gen.disabled = false; gen.removeAttribute("aria-busy"); }
+      catch (e) {
+        note.className = "small err-text";
+        note.textContent = e.status === 503
+          ? "The local assistant is unavailable. Your text is unchanged. Insert a saved reply or write a reply here."
+          : e.message;
+      } finally { gen.disabled = false; gen.removeAttribute("aria-busy"); }
     } }, icon("sparkle", 15), "Draft with assistant");
     const sel = h("select", { class: "select", style: { width: "auto", minHeight: "32px", fontSize: "14px" }, "aria-label": "Insert a saved reply" }, h("option", { value: "" }, "Insert a saved reply"));
     const byId = {};
@@ -476,7 +493,11 @@ export function ticketDetail({ container, id, onChanged, back }) {
       h("div", { class: "editor-heading" }, h("label", { for: ta.id, class: "reply-label" }, "Reply to customer"), pin, expand), ta, count.el,
       h("div", { class: "bar reply-tools" }, sel, gen), checks.panel, note, h("div", { class: "reply-actions" },
       h("button", { class: "btn outline", onclick: send(false) }, icon("send", 15), "Send reply"), h("button", { class: "btn", onclick: send(true) }, icon("check", 15), "Send and resolve"))));
-    if (customerId) {
+    if (turn?.author_type === "agent") {
+      note.textContent = "Review the previous agent reply before drafting another.";
+      return;
+    }
+    if (turn?.author_type === "customer") {
       note.textContent = "Review the latest customer reply before drafting.";
       return;
     }
@@ -484,7 +505,10 @@ export function ticketDetail({ container, id, onChanged, back }) {
       note.textContent = "Review the earlier reply before drafting a new one.";
       return;
     }
-    api("/tickets/" + t.id + "/drafts").then((list) => { if (alive && !latestCustomerId && !ta.value && list.length) useDraft(list.find((x) => !x.no_answer && x.text), "The assistant's latest draft is filled in."); }).catch(() => {});
+    api("/tickets/" + t.id + "/drafts").then((list) => {
+      if (alive && ta.isConnected && latestTurnId == null && !ta.value)
+        useDraft(list[0], "The assistant's latest draft is filled in.");
+    }).catch(() => {});
   }
 
   load(true);

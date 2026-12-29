@@ -30,13 +30,15 @@ def resolution_examples(db, ticket):
         .order_by(Ticket.id.desc()).limit(MAX_COMPARE)
     )
     vec = np.frombuffer(current.vector, dtype=np.float32)
-    _, destination, intents = signature(ticket.subject, ticket.description)
+    _, destination, intents, state = signature(ticket.subject, ticket.description)
     found = []
     for other, embedding, reply, rating in rows:
         score = float(vec @ np.frombuffer(embedding.vector, dtype=np.float32))
         if score < 0.65:
             continue
-        _, place, labels = signature(other.subject, other.description)
+        _, place, labels, other_state = signature(other.subject, other.description)
+        if state and other_state and state != other_state:
+            continue
         if (place and destination and place != destination) or (labels and intents and labels != intents):
             continue
         found.append({"id": other.id, "score": round(min(score, 1), 4),
@@ -45,15 +47,17 @@ def resolution_examples(db, ticket):
 
 
 def sentiment_path(ticket, messages):
-    """Use one inexpensive scale across all customer updates, independent of triage."""
+    """Anchor the timeline to the opening mood shown in the ticket details."""
     engine = LexiconSentiment()
-    texts = [ticket.subject + ". " + ticket.description]
+    levels = ["Negative", "Neutral", "Positive"]
+    opening = getattr(ticket, "sentiment", None)
+    if opening not in levels:
+        opening = engine.predict(ticket.subject + ". " + ticket.description)[0]
+    labels = [opening]
     for message in messages:
         text = message.text if message.author_type == "customer" else message.reopen_reason
         if text:
-            texts.append(text)
-    levels = ["Negative", "Neutral", "Positive"]
-    labels = [engine.predict(text)[0] for text in texts]
+            labels.append(engine.predict(text)[0])
     change = levels.index(labels[-1]) - levels.index(labels[0])
     direction = "Improved" if change > 0 else "Worsened" if change < 0 else "Unchanged"
     return {"labels": labels, "direction": direction if len(labels) > 1 else "Opening message only"}

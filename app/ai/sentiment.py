@@ -88,6 +88,34 @@ def factual_correction(text: str) -> bool:
     return not has_distress_cues(rest)
 
 
+_FACTUAL_REPORT = re.compile(
+    r"\b(?:error (?:message|code)|(?:shows?|gives?|returns?) (?:an? )?(?:error|warning)|"
+    r"(?:upload|download|export|import) (?:fails|failed)|"
+    r"(?:promo|discount|coupon) code|received [^.!?]{1,45} but (?:i )?ordered|"
+    r"(?:delete|erase|remove) my (?:personal )?data|"
+    r"(?:(?:chose|selected|picked) (?:the )?(?:annual|monthly|yearly) (?:plan|option) by mistake|"
+    r"please refund|refund request|when can i try again|"
+    r"(?:reset|confirmation|verification) email (?:never arrived|not received)))\b", re.I
+)
+
+
+def factual_mood(text: str, mood: str, confidence: float) -> tuple[str, float]:
+    """Distinguish short administrative reports from explicit complaints."""
+    if mood != "Negative" or confidence >= .9 or len(text.split()) > 30:
+        return mood, confidence
+    if not _FACTUAL_REPORT.search(text):
+        return mood, confidence
+    t = text.lower().replace("’", "'")
+    if ("!" in t or _COMPLAINT.search(t)
+            or (NEGATIVE_WORDS - {"failed", "failure", "broken"}).intersection(_TOKEN.findall(t))
+            or re.search(r"\b(?:keep|keeps|still|again and again|repeatedly|every time|"
+                         r"worried|scared|terrified|fed up|not happy|not satisfied|"
+                         r"desperate|outraged|distressed|blocked|immediately|cannot access|"
+                         r"duplicate|charged|twice|unauthori[sz]ed|hacked|locked out)\b", t)):
+        return mood, confidence
+    return "Neutral", .5
+
+
 def support_sentiment(text: str, raw: str, confidence: float, priority: str) -> tuple[str, float]:
     """Adjust the displayed mood only. The reply gate retains the raw prediction."""
     from app.ai.priority import stale_notice
@@ -95,6 +123,9 @@ def support_sentiment(text: str, raw: str, confidence: float, priority: str) -> 
     if priority == "Critical":
         return raw, confidence
     if raw == "Negative":
+        adjusted = factual_mood(text, raw, confidence)
+        if adjusted[0] != raw:
+            return adjusted
         if priority in ("Low", "Medium") and routine_request(text) and not _COMPLAINT.search(text.lower()):
             return "Neutral", 0.5
         if stale_notice(text) or (confidence < 0.75 and factual_correction(text)):

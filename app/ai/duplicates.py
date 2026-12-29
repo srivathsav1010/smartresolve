@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 
 from app.ai.embeddings import get_embedder
 from app.ai.intents import analyze
+from app.ai.payment_context import charge_state, order_refs
+from app.ai.priority import prevention_question
 from app.config import DUPLICATE_THRESHOLD_EMBEDDING, DUPLICATE_THRESHOLD_HASHING
 from app.models import Ticket, TicketEmbedding
 
@@ -84,25 +86,32 @@ def top_matches(
 
 
 # Distinct references and destinations are stronger evidence than similar wording.
-_REF = re.compile(r"\border\b\s*(?:(?:id|number|reference|ref|no\.?)(?=\s|[:#])\s*)?(?:is\s+)?[:#-]?\s*"
-                  r"(?=[a-z0-9-]*\d)([a-z0-9][a-z0-9-]{1,39})\b", re.I)
 _DEST = re.compile(
     r"\b(?:ship(?:ping)?|deliver(?:y)?)\s+(?:products?\s+)?to\s+(?:the\s+)?"
     r"((?:(?:new|south|north|united|sri|san|hong)\s+)?[a-z]+)\b", re.I)
 
 
 def order_references(text):
-    return set(_REF.findall(text.casefold()))
+    return order_refs(text.casefold())
+
+
+_PREVENTION_LABEL = "Security prevention"
 
 
 def signature(subject, description):
     text = ticket_text(subject, description).casefold()
     labels = set(analyze(subject, description)["labels"]) - {"Complaint"}
+    if prevention_question(text):
+        labels.add(_PREVENTION_LABEL)
     destinations = {" ".join(place.split()) for place in _DEST.findall(text)}
-    return order_references(text), destinations, labels
+    state = charge_state(text) if "Duplicate payment" in labels else None
+    return order_references(text), destinations, labels, state
 
 
 def compatible(left, right):
+    # Even an unclassified incident must not inherit a training question's flag.
+    if (_PREVENTION_LABEL in left[2]) != (_PREVENTION_LABEL in right[2]):
+        return False
     # A missing reference cannot corroborate a specific order in either direction.
     return left[0] == right[0] and all(
         not a or not b or a == b for a, b in zip(left[1:], right[1:])

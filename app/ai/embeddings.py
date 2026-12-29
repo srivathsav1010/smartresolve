@@ -69,7 +69,7 @@ class TransformerEmbedder:
         mask = batch["attention_mask"].unsqueeze(-1).to(hidden.dtype)
         pooled = (hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-9)  # mean pooling
         pooled = torch.nn.functional.normalize(pooled, p=2, dim=1)
-        arr = pooled.cpu().numpy().astype(np.float32)
+        arr = pooled.cpu().numpy().astype(np.float32, copy=False)
         self.dim = arr.shape[1]
         return arr
 

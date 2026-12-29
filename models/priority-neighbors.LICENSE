@@ -1,0 +1,14 @@
+SmartResolve Block 19 priority classifier (priority-neighbors.joblib)
+
+Distributed for noncommercial use with attribution under Creative Commons
+Attribution-NonCommercial 4.0 International (CC BY-NC 4.0).
+https://creativecommons.org/licenses/by-nc/4.0/
+
+Training data includes Customer Support Tickets by Tobi-Bueck (CC BY-NC 4.0).
+https://huggingface.co/datasets/Tobi-Bueck/customer-support-tickets
+Revision ddf1c81a5475992c4fa6752bf1e8b4e31f07bbeb
+
+SmartResolve filtered and deduplicated English tickets, added project
+examples, trained a weighted TF-IDF logistic regression classifier,
+scaled its scores and added a sparse index of training vectors and labels.
+The repository's MIT software license does not cover this model.

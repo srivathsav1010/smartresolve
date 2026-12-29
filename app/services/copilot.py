@@ -4,7 +4,7 @@ import re
 
 from sqlalchemy import select
 
-from app.ai.duplicates import order_references
+from app.ai.payment_context import charge_state, corrected_order, order_refs
 from app.ai.intents import analyze
 from app.models import AuditLog, User
 
@@ -59,15 +59,14 @@ def case_context(ticket, messages):
         for topic in analyze("", text)["labels"]:
             if topic in _ACTIONS and topic not in topics:
                 topics.append(topic)
-        for ref in sorted(order_references(text)):
+        if corrected_order(text):
+            if set(refs) != order_refs(text.casefold()):
+                status = None
+            refs.clear()
+        for ref in sorted(order_refs(text.casefold())):
             if ref not in refs:
                 refs.append(ref)
-        # A later clarification can supersede an earlier report of a pending charge.
-        state_text = re.sub(r"\bneither (?:charge|transaction|payment) is pending\b", "", text, flags=re.I)
-        if re.search(r"\b(?:still pending|is pending|are pending|not (?:yet )?completed|authorization hold)\b", state_text, re.I):
-            status = "Pending charge reported"
-        elif re.search(r"\b(?:both|two)\b[^.!?\n]{0,60}\b(?:completed|posted|settled)\b", text, re.I):
-            status = "Both charges reported complete"
+        status = charge_state(text) or status
     if "Account security" in topics:
         topics.remove("Account security")
         topics.insert(0, "Account security")
@@ -83,7 +82,7 @@ def case_context(ticket, messages):
         if set(topics) & _ORDER and not refs:
             missing.append("Order reference")
             questions.append("Could you share the order reference for this purchase?")
-        if "Duplicate payment" in topics and not status:
+        if "Duplicate payment" in topics and status in (None, "Review charge status"):
             missing.append("Charge status")
             questions.append("Do both charges show as completed, or is either one pending?")
         if "Payment failure" in topics and not re.search(r"\berror (?:code|message) (?:is |was )?\S+", " ".join(updates), re.I):
@@ -91,6 +90,9 @@ def case_context(ticket, messages):
             questions.append("What error appeared at checkout? Please leave out card and account details.")
     actions = list(dict.fromkeys(_ACTIONS[t] for t in topics))
     if len(refs) > 1:
+        if "Account security" not in topics:
+            missing.insert(0, "Affected order")
+            questions.insert(0, "Which order reference should we investigate?")
         actions.insert(0, "Check which order is affected before acting on multiple references.")
     summary = " and ".join(topics) if topics else "Unclassified request"
     count = len(updates) - 2
