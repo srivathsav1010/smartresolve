@@ -3,11 +3,14 @@ import pytest
 from scripts import run_local
 
 
-def test_bundled_improved_model_loads_without_training_files(monkeypatch):
+@pytest.mark.parametrize("name", ["improved", "neighbors", "coverage"])
+def test_bundled_model_loads_without_training_files(monkeypatch, name):
     monkeypatch.setenv("SMARTRESOLVE_PRIORITY_MODEL", "unused")
-    assert run_local.MODELS["improved"].parent == run_local.ROOT / "models"
-    assert run_local.select_model("improved") == "improved"
+    assert run_local.MODELS[name].parent == run_local.ROOT / "models"
+    assert run_local.select_model(name) == name
     engine = run_local.priority.get_priority_service()
+    if name in ("neighbors", "coverage"):
+        assert engine.name == f"tfidf-logreg-{name}+rules"
     assert set(engine.model.classes) == {"Low", "Medium", "High", "Critical"}
     assert engine.predict("Someone else used my saved card yesterday.")[0] == "Critical"
 

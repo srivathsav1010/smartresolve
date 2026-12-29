@@ -17,7 +17,7 @@ from app.ai.embeddings import get_embedder
 from app.ai.grounding import groundedness
 from app.ai.llm import LLMUnavailable
 from app.ai.rag import draft_reply
-from app.ai.triage import triage_ticket
+from app.ai.triage import TriageResult, triage_ticket
 from app.deps import log_action
 from app.ai.duplicates import duplicate_links
 from app.models import HUMAN_NOTE, GateDecision, ReplyDraft, Ticket, TicketMessage, utcnow
@@ -38,11 +38,11 @@ def customer_text(text: str) -> str:
     return _CITE.sub("", text).strip()
 
 
-def process_ticket(ticket_id: int) -> None:
+def process_ticket(ticket_id: int, initial: TriageResult | None = None) -> None:
     db = database.open_session()
     try:
         try:
-            _process(db, ticket_id)
+            _process(db, ticket_id, initial)
         except Exception as exc:  # noqa: BLE001  (never lose a ticket)
             logger.exception("Pipeline failed for ticket %s", ticket_id)
             db.rollback()
@@ -128,20 +128,39 @@ def recover_stuck(db, minutes: float | None = None) -> int:
     return len(stuck)
 
 
-def _process(db, ticket_id: int) -> None:
+def _process(db, ticket_id: int, initial: TriageResult | None = None) -> None:
     ticket = _claim(db, ticket_id)
     if ticket is None:
         return  # already handled or being handled (or gone): running twice must not decide twice
-    triage = triage_ticket(ticket.subject, ticket.description)
+    # Only the immediate in-process task receives the original prediction.
+    # Recovery and failed submissions still retry inference from the database.
+    triage = initial or triage_ticket(ticket.subject, ticket.description)
     if ticket.priority is None:  # triage failed when the ticket was created: keep the result now
         ticket.priority, ticket.sentiment = triage.final_priority, ticket.sentiment or triage.sentiment
         db.commit()
-    duplicate = bool(duplicate_links(db, [ticket]))
+    priority = ticket.priority or triage.final_priority
+    multiple = analyze(ticket.subject, ticket.description)["multiple"]
+    mandatory = priority in config.GATE_ALWAYS_ESCALATE or multiple
+    if mandatory:
+        # Start assignment and the SLA clock before slow local generation.
+        critical = priority in config.GATE_ALWAYS_ESCALATE
+        decision = gate.GateDecision(
+            gate.ESCALATE, 0.0, gate.threshold(), "priority" if critical else "multiple_requests",
+            f"{priority} tickets always go to a human." if critical else "Several requests need review by a person.",
+            {"score_skipped": True, "final_priority": priority, "multiple_requests": multiple},
+        )
+        _apply(db, ticket, decision, None)
+        db.refresh(ticket)
+        if ticket.status != STATUS_ESCALATED:
+            return
+    duplicate = False if mandatory else bool(duplicate_links(db, [ticket]))
 
     draft, draft_row, grounding_score, details = None, None, 0.0, []
     try:
         draft = draft_reply(db, ticket.subject, ticket.description)
     except LLMUnavailable as exc:
+        if mandatory:
+            return  # The handoff already succeeded.
         d = gate.decide(
             top_score=None, embedder_kind=get_embedder().kind, priority_confidence=triage.priority_confidence,
             final_priority=ticket.priority or triage.final_priority, sentiment=triage.raw_sentiment,
@@ -154,6 +173,12 @@ def _process(db, ticket_id: int) -> None:
 
     articles = []
     if draft.text:  # keep every draft, so an agent can start from it
+        if mandatory:
+            db.refresh(ticket)
+            if ticket.status != STATUS_ESCALATED or db.scalar(select(TicketMessage.id).where(
+                TicketMessage.ticket_id == ticket.id, TicketMessage.author_type.in_(("customer", "agent"))
+            ).limit(1)):
+                return
         draft_row = ReplyDraft(
             ticket_id=ticket.id, text=draft.text, no_answer=int(draft.no_answer), reason=draft.reason,
             sources_json=draft.sources_json(), top_score=draft.top_score, llm_model=draft.llm_model,
@@ -161,6 +186,8 @@ def _process(db, ticket_id: int) -> None:
         )
         db.add(draft_row)
         db.commit()
+        if mandatory:
+            return
         db.refresh(draft_row)
         given_ids = [s["id"] for s in draft.sources]
         articles = [a for a in (store_get(db, i) for i in given_ids) if a is not None]
@@ -168,13 +195,15 @@ def _process(db, ticket_id: int) -> None:
             draft.text, articles, get_embedder(), ticket_text=f"{ticket.subject} {ticket.description}"
         )
 
+    if mandatory:
+        return
     d = gate.decide(
         top_score=draft.top_score, embedder_kind=get_embedder().kind,
         priority_confidence=triage.priority_confidence, final_priority=ticket.priority or triage.final_priority,
         sentiment=triage.raw_sentiment, sentiment_confidence=triage.raw_sentiment_confidence,
         grounding=grounding_score, has_draft=bool(draft.text and not draft.no_answer),
         draft_reason=draft.reason, possible_duplicate=duplicate,
-        multiple_requests=analyze(ticket.subject, ticket.description)["multiple"],
+        multiple_requests=multiple,
         reply=draft.text, primary_article=articles[0].content if articles else "",
     )
     d.signals["sentence_support"] = details

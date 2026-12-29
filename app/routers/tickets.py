@@ -74,6 +74,7 @@ def create_ticket(
     db.refresh(ticket)
     log_action(db, user.id, "ticket_created", f"ticket_id={ticket.id}")
 
+    result = None
     try:
         result = triage_ticket(ticket.subject, ticket.description)
         ticket.priority = result.final_priority
@@ -81,6 +82,7 @@ def create_ticket(
         db.commit()
         log_action(db, user.id, "ticket_triaged", json.dumps({"ticket_id": ticket.id, **result.to_dict()}))
     except Exception as exc:  # noqa: BLE001  (a broken AI step must never lose a ticket)
+        result = None
         db.rollback()
         log_action(db, user.id, "triage_failed", f"ticket_id={ticket.id} error={str(exc)[:200]}")
 
@@ -94,7 +96,7 @@ def create_ticket(
         log_action(db, user.id, "duplicate_check_failed", f"ticket_id={ticket.id} error={str(exc)[:200]}")
     # Module 5: draft a reply and run the confidence gate in the background (can be switched off).
     if os.getenv("SMARTRESOLVE_PIPELINE", "on").lower() != "off":
-        background_tasks.add_task(pipeline.process_ticket, ticket.id)
+        background_tasks.add_task(pipeline.process_ticket, ticket.id, result)
     db.refresh(ticket)
     return serialize([ticket], user, db)[0]
 

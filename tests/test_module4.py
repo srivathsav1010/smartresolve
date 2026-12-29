@@ -110,7 +110,8 @@ def test_no_echo_or_repeated_order_request(db_session, kb, bad, monkeypatch):
     monkeypatch.setenv("SMARTRESOLVE_KB_MIN_SCORE", "0")
     fake = FakeLLM(bad)
     set_llm(fake)
-    draft = draft_reply(db_session, DOUBLE["subject"], DOUBLE["description"],
+    # Keep the reference consistent so the conflict check does not mask echo detection.
+    draft = draft_reply(db_session, DOUBLE["subject"], DOUBLE["description"].replace("5521", "DEMO-12345"),
                         for_agent=True, feedback="My order reference is DEMO-12345.")
     assert fake.calls and draft.no_answer and not draft.text
 

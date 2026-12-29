@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.gate import REFUND_PROMISE
 from app.ai.llm import LLMUnavailable
+from app.ai.payment_context import payment_memory
 from app.ai.rag import draft_reply
 from app.database import get_db
 from app.deps import log_action, require_roles
@@ -52,8 +53,13 @@ def agent_copy(text: str, sentiment: str | None, subject: str = "") -> str:
         context = (subject + " " + copy).lower()
         if re.search(r"\b(hacked|unauthori[sz]ed|compromised|fraud)\b", context):
             opening = "I'm sorry this happened. I understand how urgent it is to secure your account."
-        elif re.search(r"\b(charged twice|duplicate (charge|payment)|double charge|authorization hold)\b", context):
+        elif re.search(r"\b(charged twice|duplicate (charge|payment)|double charge|authorization hold|"
+                       r"(?:two|both) (?:completed |posted |settled )?(?:charges|payments|transactions))\b", context):
             opening = "I'm sorry for the worry this second charge has caused."
+        elif re.search(r"\b(locked out|cannot log in|can't sign in|password reset)\b", context):
+            opening = "I'm sorry you're having trouble getting back into your account."
+        elif re.search(r"\b(?:order|package|delivery|parcel) (?:is |was )?(?:late|missing|delayed)\b", context):
+            opening = "I'm sorry you've had to wait for your delivery."
         else:
             opening = "I'm sorry you're dealing with this. I understand how frustrating this can be."
         copy = opening + "\n\n" + copy
@@ -63,7 +69,7 @@ def agent_copy(text: str, sentiment: str | None, subject: str = "") -> str:
 def to_out(d: ReplyDraft, ticket: Ticket) -> DraftOut:
     info = json.loads(d.sources_json or "{}")
     return DraftOut(
-        agent_text=agent_copy(d.text, ticket.sentiment, ticket.subject) if not d.no_answer else "",
+        agent_text=agent_copy(d.text, ticket.sentiment, f"{ticket.subject} {ticket.description}") if not d.no_answer else "",
         id=d.id, ticket_id=d.ticket_id, text=d.text, no_answer=bool(d.no_answer), reason=d.reason,
         sources=info.get("given", []), cited_ids=info.get("cited_ids", []), top_score=d.top_score,
         llm_model=d.llm_model, seconds=None if d.seconds is None else round(d.seconds, 2), created_at=d.created_at,
@@ -95,15 +101,20 @@ def create_draft(
                 TicketMessage.author_type.in_(("agent", "ai")),
             ).order_by(TicketMessage.id.desc()).limit(1))
             previous = prior.text if prior else None
-            # Preserve consecutive updates since the last support reply. Never read staff notes.
+            # Preserve recent wording, but carry only structured facts across agent turns.
             updates = db.scalars(select(TicketMessage).where(
-                TicketMessage.ticket_id == ticket_id,
-                TicketMessage.id > (prior.id if prior else 0), TicketMessage.id < latest.id,
+                TicketMessage.ticket_id == ticket_id, TicketMessage.id < latest.id,
                 (TicketMessage.author_type == "customer") |
                 ((TicketMessage.author_type == "system") & TicketMessage.text.startswith(REOPEN_NOTE)),
-            ).order_by(TicketMessage.id.desc()).limit(6))
-            earlier = [m.text if m.author_type == "customer" else m.reopen_reason for m in updates]
-            context = "\n".join(x[:250] for x in reversed(earlier) if x)
+            ).order_by(TicketMessage.id.desc()).limit(32))
+            recent, older = [], []
+            for m in updates:
+                text = m.text if m.author_type == "customer" else m.reopen_reason
+                if text:
+                    bucket = older if len(recent) >= 6 or (prior and m.id < prior.id) else recent
+                    bucket.append(text)
+            facts = payment_memory(reversed(older))
+            context = "\n".join(facts + [x[:250] for x in reversed(recent)])
         result = draft_reply(db, ticket.subject, ticket.description, for_agent=True,
                              feedback=feedback, previous=previous, earlier_updates=context)
         if previous and result.text and _reply_words(previous) == _reply_words(result.text):

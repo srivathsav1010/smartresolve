@@ -1,0 +1,41 @@
+id,subject,description,priority,sentiment
+S01,Workspace layout,Is there a way to put pinned folders above recent files?,Low,Neutral
+S02,Print labels,Can we set a default paper size for our dispatch labels?,Low,Neutral
+S03,New shortcuts,That keyboard shortcut saved our whole team a lot of time. Thanks!,Low,Positive
+S04,Contact preference,Where can I opt out of the weekly product newsletter?,Low,Neutral
+S05,Old purchase,I need a copy of the receipt from my last purchase for expenses.,Low,Neutral
+S06,Calendar view,The calendar is showing Sunday first even though my preference is Monday.,Medium,Neutral
+S07,Sorting issue,The report loses its sort order when I switch tabs. Refreshing restores it.,Medium,Neutral
+S08,Delivery correction,Please correct the apartment number on my scheduled delivery before dispatch.,Medium,Neutral
+S09,Plan change,I picked the annual option by mistake and need the monthly one instead.,Medium,Neutral
+S10,Sync problem,The changes appear on desktop but the tablet shows yesterday's copy.,Medium,Neutral
+S11,Payroll run,We are unable to submit payroll and the bank cutoff is in thirty minutes.,High,Neutral
+S12,Invoice batch,Our finance team cannot issue invoices and the filing deadline is today.,High,Neutral
+S13,Second debit,I am furious that my bank lists two completed payments for the same purchase.,High,Negative
+S14,Missing shipment,I'm really upset. My parcel is marked delivered but I never received it.,High,Negative
+S15,Renewal,My team is locked out of the workspace and we have a client demo in one hour.,High,Negative
+S16,Backup incident,Our files are encrypted and the screen demands payment to recover them. I am terrified.,Critical,Negative
+S17,Wrong workspace,My dashboard displays invoices from another company. This is alarming.,Critical,Negative
+S18,Account recovery,A stranger changed my recovery email and is now buying things. I am scared.,Critical,Negative
+S19,Service failure,All customers are seeing a 503 and nobody can place orders. This is a disaster.,Critical,Negative
+S20,Purchase alert,I see transactions I never authorized on my card and I am panicking.,Critical,Negative
+S21,Shared workspace,Can a guest comment on a shared board without joining the team?,Low,Neutral
+S22,Language packs,Do you offer a French version of the desktop application?,Low,Neutral
+S23,Quick response,Your advice worked perfectly and I am very grateful for the quick response.,Low,Positive
+S24,Reporting,Could you add an option to export weekly summaries in plain text?,Low,Neutral
+S25,Account protection,How can we prevent unauthorized access to our shared workspace?,Low,Neutral
+S26,Duplicate reminders,I receive the same reminder twice each morning. One notification is enough.,Medium,Neutral
+S27,Profile photo,The image editor crops the left side of my photo after saving.,Medium,Neutral
+S28,Archived invoices,I can read invoices online but the PDF export returns an error message.,Medium,Neutral
+S29,Notification settings,I disabled marketing alerts last month but they are still arriving.,Medium,Neutral
+S30,Address change,Please update the address printed on our next invoice to match our profile.,Medium,Neutral
+S31,Dispatch batch,Our only printer is offline so we cannot dispatch parcels before the courier arrives in 20 minutes.,High,Neutral
+S32,Exam registration,I cannot submit my registration and the portal closes in an hour.,High,Neutral
+S33,Card charged again,I paid once but my statement shows a duplicate charge. I am extremely frustrated.,High,Negative
+S34,Work account,I'm desperate. I cannot sign in and my scheduled presentation starts in ten minutes.,High,Negative
+S35,Missing funds,My balance went down after checkout failed. I'm worried because no order appeared.,High,Negative
+S36,Unrecognized device,An unfamiliar device is sending messages to my contacts. This is frightening.,Critical,Negative
+S37,Private files,Anyone can download our confidential documents without signing in. This is unacceptable.,Critical,Negative
+S38,Account activity,My profile was hacked and the intruder is placing orders. Please help immediately.,Critical,Negative
+S39,Missing records,All our records have disappeared overnight and I am extremely worried.,Critical,Negative
+S40,Transfer alert,There are withdrawals I did not approve and the balance keeps dropping. I am terrified.,Critical,Negative

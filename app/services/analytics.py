@@ -1,5 +1,6 @@
 """Module 8: numbers for the dashboards. Everything is computed from the tables that already exist
 (tickets, gate decisions, SLA workflow, messages, CSAT); nothing here is stored or estimated."""
+import json
 import statistics
 from collections import Counter
 from datetime import timedelta
@@ -159,6 +160,8 @@ def overview(db: Session, days: int, tz_minutes: int, viewer: User) -> dict:
         })
 
     ratings_all = [s.rating for s in surveys]
+    scored_escalations = [d.score for d in mine if d.decision == "escalate"
+                          and not json.loads(d.signals_json or "{}").get("score_skipped")]
     duplicates = len(duplicate_links(db, tickets))
     return {
         "feedback": feedback_report(db, auto, surveys),
@@ -178,7 +181,7 @@ def overview(db: Session, days: int, tz_minutes: int, viewer: User) -> dict:
             "reopened_after_ai_answer": reopened_after_ai,
             "ai_answer_rejected_rate": _rate(reopened_after_ai, len(auto)),
             "avg_score_auto": round(statistics.mean(d.score for d in auto), 3) if auto else None,
-            "avg_score_escalated": round(statistics.mean(d.score for d in mine if d.decision == "escalate"), 3) if len(mine) > len(auto) else None,
+            "avg_score_escalated": round(statistics.mean(scored_escalations), 3) if scored_escalations else None,
             "escalation_reasons": _sorted_counts(reasons),
         },
         "sla": {

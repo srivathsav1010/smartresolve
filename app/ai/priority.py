@@ -8,7 +8,7 @@ Two engines:
   * HybridPriority (Module 2c): the trained model decides, but the rules may RAISE the priority
                    when a clear danger phrase appears (fraud, hacked, outage ... -> Critical;
                    charged twice, locked out ... -> at least High). Rules never lower a priority.
-                   The reason for each decision is reported ("model" or "rules-escalation").
+                   Decisions distinguish model, neighbors and rules-escalation.
 """
 import logging
 import os
@@ -42,6 +42,29 @@ def _compile(phrases: list[str]) -> re.Pattern:
 
 
 _CRITICAL, _HIGH, _LOW = _compile(CRITICAL_PHRASES), _compile(HIGH_PHRASES), _compile(LOW_PHRASES)
+_ACCESS_ADVICE = re.compile(
+    r"\b(?:how (?:can|do|should) (?:i|we)|how to|best practices|guidance|"
+    r"recommendations|request advice)\b"
+)
+_ACCESS_PREVENTION = re.compile(
+    r"\b(?:prevent|protect against|safeguard against) unauthori[sz]ed access\b"
+)
+_INCIDENT_CONTEXT = re.compile(
+    r"\b(?:attempts?|incidents?|breach|suspect\w*|detected|reported|again|further|"
+    r"more|after|already|alerts?|observed|ongoing|attack\w*|intruder|someone|"
+    r"exposed|leak\w*|happened|occurred|failed|unable|cannot|cant|"
+    r"lost|gone|missing|withdrawn|transferred|stranger|suspicious|unknown|"
+    r"changed|used|took|stopped|didnt|couldnt|did not|yesterday|today)\b"
+)
+
+
+def _critical_phrase(text: str) -> bool:
+    if not _CRITICAL.search(text):
+        return False
+    if _ACCESS_ADVICE.search(text) and not _INCIDENT_CONTEXT.search(text):
+        # Only remove the preventive mention. Other danger phrases still count.
+        text = _ACCESS_PREVENTION.sub("", text)
+    return bool(_CRITICAL.search(text))
 # Only exempt a complete prevention question. Any extra incident narrative
 # leaves the normal danger checks in force, even in another sentence.
 _PREVENTION = re.compile(
@@ -53,7 +76,8 @@ _PREVENTION = re.compile(
     r"|how (?:can i|can we|do i|do we|to) |what is the (?:best|recommended) way to "
     r"|can (?:i|we) (?:download|get) (?:a )?(?:poster|guide|brochure) (?:on|about) )"
     r"(?:avoid|prevent|preventing|spot|recognize|recognise|identify|protect (?:myself|my account|our accounts) from) "
-    r"(?:phishing(?: emails?| messages?| attacks?)?|fraud|scams?|identity theft|ransomware)"
+    r"(?:phishing(?: emails?| messages?| attacks?)?|fraud|scams?|identity theft|ransomware|"
+    r"(?:a |future )?(?:data|security) breach(?:es)?)"
     r"(?: for (?:our|my) (?:team|office|staff))?[.?! ]*"
 )
 
@@ -72,7 +96,8 @@ _EDUCATIONAL_REQUEST = re.compile(
 )
 _OUTAGE_SCHEDULE = re.compile(
     r"(?:(?:planned maintenance|maintenance schedule|service planning|outage schedule)[.?!]+ )?"
-    r"(?:is there an|where can i find the|can i subscribe to the) outage (?:calendar|schedule)"
+    r"(?:(?:is there an|where can i find the|can i subscribe to the) outage (?:calendar|schedule)"
+    r"|(?:when is|how long is) the (?:next |upcoming )?(?:planned|scheduled) outage)"
     r"(?: i can subscribe to)?(?: for next (?:week|month|quarter|year))?[.?! ]*"
 )
 _STALE_STATUS = re.compile(
@@ -265,6 +290,31 @@ _BLOCKED_ACCESS = re.compile(
 )
 
 
+_BLOCKED_TASK = re.compile(
+    r"\b(?:(?:cannot|cant|unable to) (?:submit|complete|file|release|issue|send|dispatch|process|pay|upload|"
+    r"register|print|access|sign in|log in|open|approve|ship|finish)"
+    r"|(?:blocked|prevented) from (?:submitting|completing|filing|releasing|issuing|sending|dispatching|"
+    r"processing|paying|uploading|registering|printing|accessing|signing in|logging in|opening|approving|shipping|finishing))\b"
+)
+_IMMINENT = re.compile(
+    r"\b(?:in|within) (?:the next )?(?:(?:an?|one|two|three|five|ten|fifteen|twenty|"
+    r"thirty|sixty|[1-9]\d?) (?:minutes?|mins?)|(?:an|one|two|three|[1-6]) (?:hours?|hrs?))\b"
+    r"|\b(?:cutoff|cut-off|deadline|closes|due|expires|starts) (?:is )?(?:today|tonight)\b"
+)
+
+
+def time_blocked(text: str) -> bool:
+    """Require both an actual blocked task and a near-term time constraint."""
+    for clause in re.split(r"[.!?;\n]", normalise(text)):
+        match = _BLOCKED_TASK.search(clause)
+        if (match and _IMMINENT.search(clause)
+                and not re.search(r"\b(?:not blocked|not prevented|resolved|fixed|can now|no longer)\b", clause)
+                and not _HYPOTHETICAL.search(clause, 0, match.start())
+                and not _UNCONFIRMED.search(clause, 0, match.start())):
+            return True
+    return False
+
+
 def normalise(text: str) -> str:
     """Lower case; curly apostrophes and the apostrophe itself removed (can't -> cant)."""
     return (text or "").lower().replace("\u2019", "'").replace("\u2018", "'").replace("'", "")
@@ -279,9 +329,9 @@ class RulePriority:
             return "Low", 0.55
         if _STALE_STATUS.fullmatch(t):
             return "Medium", 0.4
-        if _CRITICAL.search(t) or _TOTAL_LOSS.search(t) or _active_incident(t):
+        if _critical_phrase(t) or _TOTAL_LOSS.search(t) or _active_incident(t):
             return "Critical", 0.6
-        if _HIGH.search(t) or _UNSAFE_LOGIN.search(t) or _BLOCKED_ACCESS.search(t):
+        if _HIGH.search(t) or _UNSAFE_LOGIN.search(t) or _BLOCKED_ACCESS.search(t) or time_blocked(t):
             return "High", 0.55
         if _LOW.search(t):
             return "Low", 0.55
@@ -298,11 +348,40 @@ class MLPriority:
         self.pipeline = bundle["pipeline"]
         self.classes = list(bundle["classes"])
         self.meta = bundle.get("meta", {})
+        if self.meta.get("neighbor_rows"):
+            self.name = "tfidf-logreg-neighbors"
+        if self.meta.get("expanded"):
+            self.name = "tfidf-logreg-expanded"
+        if self.meta.get("fallback_only"):
+            self.name = "tfidf-logreg-coverage"
+
+    def predict_details(self, text: str) -> tuple[str, float, str, float | None]:
+        """Expose a Low/Medium margin separately from the reply gate confidence."""
+        if self.meta.get("neighbor_rows"):
+            scores, matched, confidence = self.pipeline.decision(text or "")
+        else:
+            scores = self.pipeline.predict_proba([text or ""])[0]
+            matched, confidence = False, float(scores.max())
+        ordered = sorted(range(len(scores)), key=scores.__getitem__, reverse=True)
+        first = ordered[0]
+        margin = None
+        if len(ordered) > 1 and {self.classes[first], self.classes[ordered[1]]} == {"Low", "Medium"}:
+            margin = float(scores[first] - scores[ordered[1]])
+        return self.classes[first], confidence, "neighbors" if matched else "model", margin
+
+    def predict_ex(self, text: str) -> tuple[str, float, str]:
+        return self.predict_details(text)[:3]
 
     def predict(self, text: str) -> tuple[str, float]:
-        proba = self.pipeline.predict_proba([text or ""])[0]
-        idx = int(proba.argmax())
-        return self.classes[idx], float(proba[idx])
+        label, confidence, _ = self.predict_ex(text)
+        return label, confidence
+
+    def prior_medium(self, text: str):
+        """Recover the original Medium path when it could escalate on negative mood."""
+        scores, matched, confidence = self.pipeline.baseline.decision(text)
+        if self.classes[int(scores.argmax())] == "Medium":
+            return "Medium", confidence, "neighbors" if matched else "model"
+        return None
 
 
 class HybridPriority:
@@ -314,15 +393,22 @@ class HybridPriority:
         self.name = f"{model.name}+rules"
         self.meta = getattr(model, "meta", {})
 
-    def predict_ex(self, text: str) -> tuple[str, float, str]:
+    def predict_details(self, text: str) -> tuple[str, float, str, float | None]:
         from app.ai.labels import PRIORITIES
 
-        label, conf = self.model.predict(text)
+        if isinstance(self.model, MLPriority):
+            label, conf, reason, margin = self.model.predict_details(text)
+        else:
+            label, conf, reason = predict_with_reason(self.model, text)
+            margin = None
         rule_label, rule_conf = self.rules.predict(text)
         # Only danger rules (Critical/High) may escalate; the "Low" and default rules are ignored here.
         if rule_label in ("Critical", "High") and PRIORITIES.index(rule_label) > PRIORITIES.index(label):
-            return rule_label, rule_conf, "rules-escalation"
-        return label, conf, "model"
+            return rule_label, rule_conf, "rules-escalation", None
+        return label, conf, "neighbors" if reason == "neighbors" else "model", margin
+
+    def predict_ex(self, text: str) -> tuple[str, float, str]:
+        return self.predict_details(text)[:3]
 
     def predict(self, text: str) -> tuple[str, float]:
         label, conf, _ = self.predict_ex(text)
